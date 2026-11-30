@@ -1,5 +1,5 @@
 import { getUser } from '@/service/user-service';
-import { canAccess, getPermissionsProfile } from '@/utils/permissions';
+import { canAccess } from '@/utils/permissions';
 
 const stripPII = (user: User, profile: PermissionsProfile): VolunteerInfo => {
   const volunteer: VolunteerInfo = {
@@ -8,9 +8,7 @@ const stripPII = (user: User, profile: PermissionsProfile): VolunteerInfo => {
   };
 
   const isSelf = user.id === profile.userId;
-  // If the currentUser can access the email, we can skip the extra getPermissionsProfile call
   const canAccessEmail = isSelf || canAccess('VolunteerInfo', 'email', profile);
-  const userPermissionsProfile = canAccessEmail ? null : getPermissionsProfile(user);
 
   if (isSelf || canAccess('VolunteerInfo', 'fullName', profile)) {
     volunteer.fullName = user.name;
@@ -19,12 +17,7 @@ const stripPII = (user: User, profile: PermissionsProfile): VolunteerInfo => {
     }
   }
 
-  // We need to share email addresses of organisers and team leads so people can reach them
-  if (
-    canAccessEmail ||
-    userPermissionsProfile?.['team-lead'] ||
-    userPermissionsProfile?.organiser
-  ) {
+  if (canAccessEmail) {
     volunteer.email = user.email;
   }
 
