@@ -86,7 +86,7 @@ export default async function TeamLayout({ params, children }: Props) {
           <DataList.Value>
             <Grid columns={{ initial: '1', md: '2' }} gap="4" width="100%">
               {teamLeads.map((lead) => (
-                <VolunteerCard key={lead.id} volunteer={lead} />
+                <VolunteerCard key={lead.id} volunteer={{ ...lead, email: undefined }} />
               ))}
             </Grid>
           </DataList.Value>
