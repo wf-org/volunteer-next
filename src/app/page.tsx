@@ -200,7 +200,7 @@ export default async function DashboardPage() {
               <Card>
                 <Flex direction="column" gap="1">
                   <Text weight="medium">{`3. ${t('signUp')}`}</Text>
-                  <Text>{t('signUpDescription')}</Text>
+                  <Text>{t('signUpDescription', { required: requiredVolunteerHours })}</Text>
                 </Flex>
               </Card>
               <Card>
@@ -212,9 +212,9 @@ export default async function DashboardPage() {
             </Flex>
             <Flex direction="column" gap="6" flexBasis="50%">
               <Heading as="h3" size="6" weight="bold" align="center">
-                {t('gettingStarted')}
+                {t('headingRightSide')}
               </Heading>
-              <Text>{t('gettingStartedDescription')}</Text>
+              <Text>{t('descriptionRightSide')}</Text>
               <Heading as="h3" size="6" weight="bold" align="center">
                 {t('tips')}
               </Heading>
