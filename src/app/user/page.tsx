@@ -29,6 +29,7 @@ const PAGE_KEY = 'UsersDashboardPage';
 export const generateMetadata = metadata(PAGE_KEY);
 
 export default async function UsersDashboardPage({ searchParams }: PageProps<'/user'>) {
+  await checkAuthorisation([{ type: 'admin' }, { type: 'organiser' }]);
   const resolvedSearchParams = await searchParams;
   const editors: UserRole[] = [{ type: 'admin' }];
   const canEdit = await checkAuthorisation(editors, true);

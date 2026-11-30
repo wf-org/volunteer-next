@@ -31,7 +31,7 @@ const AdminLinks: [string, string, UserRoleType[]?][] = [
   [getEventsPath(), 'events', ['admin']],
   [getQualificationsPath(), 'qualifications'],
   [getEventShiftsPath(), 'shifts'],
-  [getUsersDashboardPath(), 'volunteers']
+  [getUsersDashboardPath(), 'volunteers', ['admin', 'organiser']]
 ];
 
 interface Props {
