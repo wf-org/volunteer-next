@@ -19,7 +19,7 @@ import {
 } from '@/service/shift-service';
 import { inTransaction } from '@/db';
 import ShiftOverviewList from '@/ui/shift-overview-list';
-import { sendUserShiftEmail } from '@/lib/email';
+import { refreshQueuedShiftEmail, sendUserShiftEmail } from '@/lib/email';
 import { eventDayToDate, to12HourTimeString } from '@/utils/datetime';
 import { checkAuthorisation, currentUser, getCurrentEvent, getMatchingRoles } from '@/session';
 import UserQualifications from '@/ui/user-qualifications';
@@ -177,7 +177,8 @@ export default async function VolunteerProfilePage({ params }: PageProps<'/user/
         event,
         user,
         shifts: await getShiftsForVolunteer(event.id, userId),
-        teams: await getTeamsForEvent(event.id)
+        teams: await getTeamsForEvent(event.id),
+        batch: true
       });
       if (result.status === 'failed') {
         console.error('Shift email failed for %s: %s', userId, result.error);
@@ -190,6 +191,15 @@ export default async function VolunteerProfilePage({ params }: PageProps<'/user/
     'use server';
     await checkAuthorisation([{ type: 'admin' }]);
     await removeVolunteerFromShift(shiftId, userId);
+    const user = event ? await getUser(userId) : null;
+    if (event && user) {
+      await refreshQueuedShiftEmail({
+        event,
+        user,
+        shifts: await getShiftsForVolunteer(event.id, userId),
+        teams: await getTeamsForEvent(event.id)
+      });
+    }
     revalidatePath(getUserProfilePath(userId));
   };
 

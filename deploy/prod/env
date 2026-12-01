@@ -16,8 +16,8 @@ UPLOADS_BUCKET=ssm:/volunteer-next/UPLOADS_BUCKET
 
 # OAuth configuration (required only when AUTH_MODE=oauth)
 OAUTH_ADMIN_EMAILS=ssm:/volunteer-next/OAUTH_ADMIN_EMAILS
-OAUTH_PROVIDER_NAME=Wildfire-SSO
-OAUTH_PROVIDER_ID=Wildfire-SSO
+OAUTH_PROVIDER_NAME=Pretix-Wildfire-SSO
+OAUTH_PROVIDER_ID=Pretix-Wildfire-SSO
 OAUTH_CLIENT_ID=ssm:/volunteer-next/OAUTH_CLIENT_ID
 OAUTH_CLIENT_SECRET=ssm:/volunteer-next/OAUTH_CLIENT_SECRET
 OAUTH_DISCOVERY_URL=https://tickets.wildfireretreat.org/saf/.well-known/openid-configuration
@@ -67,7 +67,10 @@ APP_NAME=volunteer-next
 # RESET_PASSWORD_MAX_ATTEMPTS=<Maximum number of reset password attempts within the time window>
 # SIGNUP_WINDOW_MS=<Window size for counting signup attempts in milliseconds>
 # SIGNUP_MAX_ATTEMPTS=<Maximum number of signup attempts within the time window>
-# USE_EMAIL_QUEUE=<Whether to use the email queue for sending emails (true/false)>
+USE_EMAIL_QUEUE=true
+# <Whether to use the email queue for sending emails (true/false)>
+SHIFT_EMAIL_DELAY_MINUTES=15
+# <Minutes to wait after a shift signup before emailing, so several signups make one email (default 10; needs USE_EMAIL_QUEUE=true)>
 MAX_IMAGE_SIZE_BYTES=1MB
 DEFAULT_TEAM_CONTACT_ADDRESS=info@wildfireretreat.org
 #<Whether a team lead is required for each Team. Defaults to true.>
