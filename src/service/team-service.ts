@@ -34,6 +34,7 @@ export const getTeamsForEvent = cache(async (eventId: EventId): Promise<TeamInfo
       "contactAddress"
       FROM team
     WHERE "eventId" = $1
+    ORDER BY lower(name)
      `,
     [eventId]
   );
@@ -93,6 +94,7 @@ export const getFilteredTeamsForEvent = cache(
         "contactAddress"
       FROM team
       WHERE ${whereClauses.join(' AND ')}
+      ORDER BY lower(name)
       `,
       params
     );
