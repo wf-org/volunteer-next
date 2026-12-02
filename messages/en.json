@@ -66,7 +66,9 @@
     "ShiftsTab": {
       "title": "Shifts",
       "ticketRequiredBannerTitle": "Ticket required",
-      "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts."
+      "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts.",
+      "signupOverlap": "This shift overlaps with a shift you're already signed up for: {shifts}",
+      "signupFull": "Sorry, this shift just filled up."
     },
     "VolunteersTab": {
       "title": "Volunteers",
@@ -337,8 +339,8 @@
     "clear": "Clear"
   },
   "UserForm": {
-    "userName": "Real Name",
-    "displayName": "Chosen Name",
+    "userName": "User Name",
+    "displayName": "Display Name",
     "userEmail": "User Email",
     "createButton": "Create User",
     "updateButton": "Update User",
@@ -421,6 +423,7 @@
     "signup": "Sign up",
     "cancel": "Cancel Shift",
     "full": "Shift is full!",
+    "signupFailed": "Couldn't sign you up. Please try again.",
     "inactive": "Inactive: hidden from volunteers"
   },
   "ShiftDialog": {
