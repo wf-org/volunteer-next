@@ -115,6 +115,26 @@ jobs:
             web ${{ vars.LAMBDA_FUNCTION_WEB }} ${{ vars.ECR_REPOSITORY_APP }}
         run: |
           set -euo pipefail
+          umask 077
+
+          # Action inputs are printed in the log, so mask the secrets before any
+          # environment is passed on. Only the values in env.secrets.enc are
+          # masked: GitHub hides a masked value everywhere it appears, so masking
+          # every function variable (e.g. POSTGRES_USER=volunteer) turned each
+          # "volunteer-next" in the log into "***-next".
+          secrets="$RUNNER_TEMP/mask-secrets.env"
+          trap 'rm -f "$secrets"' EXIT
+          sops -d deploy/prod/env.secrets.enc > "$secrets"
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            case "$line" in '' | '#'*) continue ;; esac
+            [[ "$line" == *=* ]] || continue
+            value="${line#*=}"
+            if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done < "$secrets"
+
           echo "$FUNCTIONS" | while read -r id function repository; do
             [ -n "$id" ] || continue
             # Deploy by digest, so the function doesn't follow a moving tag
@@ -129,10 +149,6 @@ jobs:
             if [ "$id" = web ]; then continue; fi
             environment=$(aws lambda get-function-configuration --function-name "$function" \
               --query 'Environment.Variables' --output json | jq -c '. // {}')
-            # Action inputs are printed in the log; mask the values
-            jq -r '.[]' <<< "$environment" | while IFS= read -r value; do
-              if [ -n "$value" ]; then echo "::add-mask::$value"; fi
-            done
             echo "${id}_environment=$environment" >> "$GITHUB_OUTPUT"
           done
 

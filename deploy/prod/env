@@ -38,7 +38,6 @@ PRETIX_LOOKUP_DEBUG=true
 # POSTGRES_URL=postgresql://volunteer-next:volunteer-next@localhost:5432/volunteer-next?sslMode=allow
 POSTGRES_HOST=ssm:/volunteer-next/POSTGRES_HOST
 POSTGRES_USER=ssm:/volunteer-next/POSTGRES_USER
-POSTGRES_PASSWORD=ssm:/volunteer-next/POSTGRES_PASSWORD
 POSTGRES_DB=ssm:/volunteer-next/POSTGRES_DB
 POSTGRES_PORT=ssm:/volunteer-next/POSTGRES_PORT
 # TLS for the individual-vars config above (node-postgres reads PGSSLMODE).
@@ -50,8 +49,6 @@ PGSSLMODE=ssm:/volunteer-next/PGSSLMODE
 SMTP_HOST=ssm:/volunteer-next/SMTP_HOST
 SMTP_PORT=ssm:/volunteer-next/SMTP_PORT
 SMTP_SECURE=ssm:/volunteer-next/SMTP_SECURE
-SMTP_USER=ssm:/volunteer-next/SMTP_USER
-SMTP_PASSWORD=ssm:/volunteer-next/SMTP_PASSWORD
 SMTP_FROM=ssm:/volunteer-next/SMTP_FROM
 
 # Analytics
