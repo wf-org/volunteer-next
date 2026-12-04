@@ -38,7 +38,10 @@ export const queueEmail = async (
       "template" = EXCLUDED."template",
       "params" = EXCLUDED."params",
       "sendAfter" = EXCLUDED."sendAfter",
-      "createdAt" = CURRENT_TIMESTAMP
+      "createdAt" = CURRENT_TIMESTAMP,
+      -- New content gets a fresh set of attempts; otherwise a row that already
+      -- failed MAX_RETRIES times would swallow every later email for this key
+      "retries" = 0
     `,
     [
       email.key ?? null,
