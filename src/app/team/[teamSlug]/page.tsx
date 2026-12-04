@@ -169,7 +169,8 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
       event,
       user,
       shifts,
-      teams
+      teams,
+      batch: true
     });
     const path = getTeamShiftsPath(teamSlug);
     revalidatePath(path);

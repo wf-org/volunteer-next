@@ -18,6 +18,13 @@ declare global {
   type OptionalKeys<T> = {
     [K in keyof T]-?: undefined extends T[K] ? K : never;
   }[keyof T];
+  /** Email templates the mailer can have built at send time, with the IDs each one needs */
+  type DeferredTemplateParamsMap = {
+    ShiftEmail: { eventId: EventId; userId: UserId };
+  };
+  type DeferredTemplate = keyof DeferredTemplateParamsMap;
+  type DeferredTemplateParams = DeferredTemplateParamsMap[DeferredTemplate];
+
   type SendEmailResult =
     | {
         status: 'sent';

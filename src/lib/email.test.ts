@@ -1,11 +1,10 @@
-import { sendUserShiftEmail, getNotifyVolunteersAction, refreshQueuedShiftEmail } from './email';
+import { sendUserShiftEmail, getNotifyVolunteersAction } from './email';
 import { sendEmailWithTemplate } from '@/email/template';
 import { startMailer } from '@/email/mailer';
-import { deleteUnsentEmail, hasUnsentEmail } from '@/service/email-service';
+import { queueEmail } from '@/service/email-service';
 
 jest.mock('@/service/email-service', () => ({
-  hasUnsentEmail: jest.fn(),
-  deleteUnsentEmail: jest.fn()
+  queueEmail: jest.fn()
 }));
 
 jest.mock('@/email/template', () => ({
@@ -50,71 +49,46 @@ describe('sendUserShiftEmail', () => {
     });
   });
 
-  it('delays the email and does not start the mailer when batching', async () => {
-    const now = new Date('2026-12-01T12:00:00Z').getTime();
-    jest.spyOn(Date, 'now').mockReturnValue(now);
-    const event = { slug: 'event-slug' } as EventInfo;
+  describe('when batching', () => {
+    const originalQueueSetting = process.env.USE_EMAIL_QUEUE;
+    const event = { id: 'event-id', slug: 'event-slug' } as EventInfo;
     const user = { id: 'user-id', email: 'user@example.com', chosenName: 'John' } as User;
+    const shifts = [{ eventDay: 1, startTime: '10:00' }] as ShiftInfo[];
 
-    await sendUserShiftEmail({ event, user, shifts: [], teams: [], batch: true });
+    afterEach(() => {
+      process.env.USE_EMAIL_QUEUE = originalQueueSetting;
+      jest.restoreAllMocks();
+    });
 
-    expect(mockSendEmailWithTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({
+    it('queues a deferred email, built when sent, and does not start the mailer', async () => {
+      process.env.USE_EMAIL_QUEUE = 'true';
+      const now = new Date('2026-12-01T12:00:00Z').getTime();
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+
+      const result = await sendUserShiftEmail({ event, user, shifts, teams: [], batch: true });
+
+      expect(result).toEqual({ status: 'queued' });
+      expect(queueEmail).toHaveBeenCalledWith({
         key: 'ShiftEmail:event-slug:user-id',
-        sendAfter: new Date(now + 10 * 60_000),
-        startMailer: false
-      })
-    );
-    jest.restoreAllMocks();
-  });
-});
+        to: 'user@example.com',
+        template: 'ShiftEmail',
+        params: { eventId: 'event-id', userId: 'user-id' },
+        sendAfter: new Date(now + 10 * 60_000)
+      });
+      expect(mockSendEmailWithTemplate).not.toHaveBeenCalled();
+      expect(startMailer).not.toHaveBeenCalled();
+    });
 
-describe('refreshQueuedShiftEmail', () => {
-  const event = { slug: 'event-slug' } as EventInfo;
-  const user = { id: 'user-id', email: 'user@example.com', chosenName: 'John' } as User;
-  const shifts = [{ eventDay: 1, startTime: '10:00' }] as ShiftInfo[];
-  const originalQueueSetting = process.env.USE_EMAIL_QUEUE;
+    it('sends now when the email queue is disabled', async () => {
+      process.env.USE_EMAIL_QUEUE = 'false';
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    process.env.USE_EMAIL_QUEUE = 'true';
-  });
+      await sendUserShiftEmail({ event, user, shifts, teams: [], batch: true });
 
-  afterAll(() => {
-    process.env.USE_EMAIL_QUEUE = originalQueueSetting;
-  });
-
-  it('does nothing when the email queue is disabled', async () => {
-    process.env.USE_EMAIL_QUEUE = 'false';
-    await refreshQueuedShiftEmail({ event, user, shifts, teams: [] });
-    expect(hasUnsentEmail).not.toHaveBeenCalled();
-    expect(mockSendEmailWithTemplate).not.toHaveBeenCalled();
-  });
-
-  it('does not send anything when no email is waiting', async () => {
-    (hasUnsentEmail as jest.Mock).mockResolvedValue(false);
-    await refreshQueuedShiftEmail({ event, user, shifts, teams: [] });
-    expect(mockSendEmailWithTemplate).not.toHaveBeenCalled();
-    expect(deleteUnsentEmail).not.toHaveBeenCalled();
-  });
-
-  it('replaces the waiting email with the current shifts', async () => {
-    (hasUnsentEmail as jest.Mock).mockResolvedValue(true);
-    await refreshQueuedShiftEmail({ event, user, shifts, teams: [] });
-    expect(mockSendEmailWithTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: 'ShiftEmail:event-slug:user-id',
-        props: expect.objectContaining({ shifts }),
-        startMailer: false
-      })
-    );
-  });
-
-  it('removes the waiting email when no shifts remain', async () => {
-    (hasUnsentEmail as jest.Mock).mockResolvedValue(true);
-    await refreshQueuedShiftEmail({ event, user, shifts: [], teams: [] });
-    expect(deleteUnsentEmail).toHaveBeenCalledWith('ShiftEmail:event-slug:user-id');
-    expect(mockSendEmailWithTemplate).not.toHaveBeenCalled();
+      expect(queueEmail).not.toHaveBeenCalled();
+      expect(mockSendEmailWithTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({ props: expect.objectContaining({ shifts }) })
+      );
+    });
   });
 });
 

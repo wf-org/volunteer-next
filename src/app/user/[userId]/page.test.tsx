@@ -88,8 +88,7 @@ jest.mock('@/db', () => ({
   inTransaction: jest.fn(async (fn: (client: unknown) => unknown) => fn({}))
 }));
 jest.mock('@/lib/email', () => ({
-  sendUserShiftEmail: jest.fn().mockResolvedValue({ status: 'sent' }),
-  refreshQueuedShiftEmail: jest.fn().mockResolvedValue(undefined)
+  sendUserShiftEmail: jest.fn().mockResolvedValue({ status: 'sent' })
 }));
 jest.mock('@/auth', () => ({
   auth: {

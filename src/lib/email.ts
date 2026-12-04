@@ -7,7 +7,7 @@
 import { sendEmailWithTemplate } from '@/email/template';
 import { startMailer } from '@/email/mailer';
 import { checkAuthorisation } from '@/session';
-import { deleteUnsentEmail, hasUnsentEmail } from '@/service/email-service';
+import { queueEmail } from '@/service/email-service';
 
 /** Default wait before a batched shift email is sent, so several signups make one email */
 const DEFAULT_SHIFT_EMAIL_DELAY_MINUTES = 10;
@@ -29,10 +29,13 @@ const getShiftEmailKey = (event: EventInfo, user: User): string =>
  * Send an email to a user about their volunteer shifts for an event
  * @param props.event - EventInfo for the event the user is volunteering for
  * @param props.user - User to send the email to
- * @param props.shifts - ShiftInfo[] for the shifts the user is signed up for
- * @param props.teams - TeamInfo[] for the teams the user is volunteering with
- * @param props.batch - Delay sending so later changes within the delay replace this email
- *   instead of sending another one. Only has an effect when the email queue is enabled.
+ * @param props.shifts - ShiftInfo[] for the shifts the user is signed up for; used only when
+ *   the email is built now (not batched)
+ * @param props.teams - TeamInfo[] for the teams the user is volunteering with; used only when
+ *   the email is built now (not batched)
+ * @param props.batch - Queue the email for later and build it when it is sent, so it lists the
+ *   user's shifts as they are then and later signups within the delay make one email. Only has
+ *   an effect when the email queue is enabled; otherwise the email is sent now.
  * @returns SendEmailResult from the email sending attempt
  */
 export const sendUserShiftEmail = async ({
@@ -47,9 +50,21 @@ export const sendUserShiftEmail = async ({
   shifts: ShiftInfo[];
   teams: TeamInfo[];
   batch?: boolean;
-}): Promise<SendEmailResult> =>
-  sendEmailWithTemplate({
-    key: getShiftEmailKey(event, user),
+}): Promise<SendEmailResult> => {
+  const key = getShiftEmailKey(event, user);
+  if (batch && isEmailQueueEnabled()) {
+    // The scheduled mailer run sends it once sendAfter has passed
+    await queueEmail({
+      key,
+      to: user.email,
+      template: 'ShiftEmail',
+      params: { eventId: event.id, userId: user.id },
+      sendAfter: new Date(Date.now() + getShiftEmailDelayMs())
+    });
+    return { status: 'queued' };
+  }
+  return sendEmailWithTemplate({
+    key,
     to: user.email,
     template: 'ShiftEmail',
     props: {
@@ -57,43 +72,8 @@ export const sendUserShiftEmail = async ({
       event,
       shifts,
       teams
-    },
-    ...(batch && {
-      sendAfter: new Date(Date.now() + getShiftEmailDelayMs()),
-      // The scheduled mailer run sends it once sendAfter has passed
-      startMailer: false
-    })
+    }
   });
-
-/**
- * After a user's shifts change without a new signup (e.g. a cancellation), updates their
- * pending batched shift email so it doesn't list stale shifts. Does nothing if no email is
- * waiting, so cancellations never send an email of their own.
- * @param props - Same as sendUserShiftEmail; shifts should be the user's current shifts
- */
-export const refreshQueuedShiftEmail = async ({
-  event,
-  user,
-  shifts,
-  teams
-}: {
-  event: EventInfo;
-  user: User;
-  shifts: ShiftInfo[];
-  teams: TeamInfo[];
-}): Promise<void> => {
-  if (!isEmailQueueEnabled()) {
-    return;
-  }
-  const key = getShiftEmailKey(event, user);
-  if (!(await hasUnsentEmail(key))) {
-    return;
-  }
-  if (shifts.length === 0) {
-    await deleteUnsentEmail(key);
-    return;
-  }
-  await sendUserShiftEmail({ event, user, shifts, teams, batch: true });
 };
 
 /**

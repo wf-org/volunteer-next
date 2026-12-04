@@ -10,11 +10,12 @@ const MIN_REMAINING_MS = 30_000;
 export const handler = async (_event, context) => {
   let total = 0;
   for (;;) {
-    const { fetched, sent } = await sendQueuedEmails();
+    const { fetched, sent, skipped } = await sendQueuedEmails();
     total += sent;
-    // A short batch means the queue is empty. A batch where nothing was sent
-    // (SMTP down) would just burn retries, so leave it to the next run.
-    if (!RATE_LIMIT || fetched < RATE_LIMIT || sent === 0) {
+    // A short batch means the queue is empty. A batch where nothing was sent or
+    // dropped (SMTP or the web app down) would just burn retries, so leave it to
+    // the next run.
+    if (!RATE_LIMIT || fetched < RATE_LIMIT || sent + skipped === 0) {
       break;
     }
     if (context.getRemainingTimeInMillis() < MIN_REMAINING_MS) {

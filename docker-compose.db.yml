@@ -51,6 +51,11 @@ services:
       SMTP_SECURE: ${SMTP_SECURE}
       SMTP_FROM: ${SMTP_FROM}
       FAKE_SEND: true
+      # The web app (npm run dev on the host) builds deferred emails
+      WEB_URL: http://host.docker.internal:3000
+      MAILER_SECRET: ${MAILER_SECRET}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     restart: unless-stopped
     depends_on:
       - db

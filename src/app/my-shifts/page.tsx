@@ -1,6 +1,6 @@
 import { validateSmtpConfig } from '@/email';
 import metadata from '@/i18n/metadata';
-import { refreshQueuedShiftEmail, sendUserShiftEmail } from '@/lib/email';
+import { sendUserShiftEmail } from '@/lib/email';
 import { getShiftsForVolunteer, removeVolunteerFromShift } from '@/service/shift-service';
 import { getTeamsForEvent } from '@/service/team-service';
 import { getVolunteersForShifts } from '@/service/user-service';
@@ -40,21 +40,16 @@ export default async function MyShifts() {
   const onCancelShift = async (shiftId: ShiftId) => {
     'use server';
     await removeVolunteerFromShift(shiftId, user.id);
-    await refreshQueuedShiftEmail({
-      event,
-      user,
-      shifts: await getShiftsForVolunteer(event.id, user.id),
-      teams
-    });
     revalidatePath(getMyShiftsPath());
   };
 
   const sendShiftEmail = async () => {
     'use server';
+    // Re-read: `shifts` is from when the page rendered and may include since-cancelled shifts
     const result = await sendUserShiftEmail({
       event,
       user,
-      shifts,
+      shifts: await getShiftsForVolunteer(event.id, user.id),
       teams
     });
     if (result.status === 'failed') {

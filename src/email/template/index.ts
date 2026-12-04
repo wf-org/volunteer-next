@@ -13,6 +13,22 @@ type Templates = {
 type TemplateName = keyof Templates;
 type TemplateProps<T extends TemplateName> = React.ComponentProps<Templates[T]>;
 
+/**
+ * Builds an email's subject and HTML body from a template
+ * @param template - The template name
+ * @param props - The template's props
+ * @returns The subject and HTML body
+ */
+export async function renderTemplate<T extends TemplateName>(
+  template: T,
+  props: TemplateProps<T>
+): Promise<{ subject: string; body: string }> {
+  // dynamically import renderToStaticMarkup because NextJS gets angry otherwise (https://github.com/vercel/next.js/issues/43810#issuecomment-1341136525)
+  const renderToStaticMarkup = (await import('react-dom/server')).renderToStaticMarkup;
+  const { body, subject } = await import(`@/email/template/${template}`);
+  return { body: renderToStaticMarkup(await body(props)), subject: await subject(props) };
+}
+
 export async function sendEmailWithTemplate<T extends TemplateName>(options: {
   to: string;
   template: T;
@@ -22,11 +38,10 @@ export async function sendEmailWithTemplate<T extends TemplateName>(options: {
   /** Start the mailer after queueing (default true); bulk senders pass false and call startMailer once */
   startMailer?: boolean;
 }): Promise<SendEmailResult> {
-  // dynamically import renderToStaticMarkup because NextJS gets angry otherwise (https://github.com/vercel/next.js/issues/43810#issuecomment-1341136525)
-  const renderToStaticMarkup = (await import('react-dom/server')).renderToStaticMarkup;
-  const { body, subject } = await import(`@/email/template/${options.template}`);
-  const emailBody = renderToStaticMarkup(await body(options.props));
-  const emailSubject = await subject(options.props);
+  const { subject: emailSubject, body: emailBody } = await renderTemplate(
+    options.template,
+    options.props
+  );
   if (process.env.USE_EMAIL_QUEUE === 'true') {
     await queueEmail({
       to: options.to,
