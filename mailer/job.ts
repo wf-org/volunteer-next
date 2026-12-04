@@ -179,7 +179,21 @@ export const sendQueuedEmails = async (): Promise<BatchResult> => {
       console.log(`Marked ${result.rowCount} emails as sent.`);
     }
     if (skippedIds.length > 0) {
-      // Deferred emails with nothing left to say (e.g. every shift was cancelled)
+      // Deferred emails with nothing left to say (e.g. every shift was cancelled). Noted in
+      // the activity log, as the row itself goes.
+      await client.query(
+        `
+          INSERT INTO activity_log ("type", "userId", "eventId", "details")
+          SELECT
+            'email.dropped',
+            "params"->>'userId',
+            ("params"->>'eventId')::uuid,
+            jsonb_build_object('template', "template", 'to', "to")
+          FROM email
+          WHERE id = ANY($1::uuid[])
+        `,
+        [skippedIds]
+      );
       const result = await client.query(`DELETE FROM email WHERE id = ANY($1::uuid[])`, [
         skippedIds
       ]);

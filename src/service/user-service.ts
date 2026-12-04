@@ -4,6 +4,7 @@
  * @since 2025-11-10
  */
 
+import { logActivity } from '@/service/activity-service';
 import pool from '@/db';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
@@ -436,26 +437,31 @@ export const updateUser = async (
  * @param role - The role to add.
  * @param userIds - The IDs of the users to add the role to.
  * @param client - Optional database client for transaction support.
+ * @param actorId - Who is giving the role, for the activity log; defaults to the signed-in user.
+ *   Pass null when the system does it (e.g. first-admin setup during sign-in).
  * @throws {Error} If the database query fails or the role is invalid.
  */
 export const addRoleToUsers = async (
   role: UserRole,
   userIds: UserId[],
-  client?: PoolClient
+  client?: PoolClient,
+  actorId?: UserId | null
 ): Promise<void> => {
   if (userIds.length === 0) {
     return;
   }
 
   const db = client || pool;
+  let result: { rows: { userId: UserId }[] };
 
   switch (role.type) {
     case 'admin':
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type")
         SELECT UNNEST($1::text[]), $2
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'admin']
       );
@@ -465,11 +471,12 @@ export const addRoleToUsers = async (
       if (!role.eventId) {
         throw new Error('Organiser role requires an eventId');
       }
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type", "eventId")
         SELECT UNNEST($1::text[]), $2, $3
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'organiser', role.eventId]
       );
@@ -479,11 +486,12 @@ export const addRoleToUsers = async (
       if (!role.eventId || !role.teamId) {
         throw new Error('Team-lead role requires both eventId and teamId');
       }
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type", "eventId", "teamId")
         SELECT UNNEST($1::text[]), $2, $3, $4
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'team-lead', role.eventId, role.teamId]
       );
@@ -493,8 +501,30 @@ export const addRoleToUsers = async (
       throw new Error(`Invalid role: ${JSON.stringify(role)}`);
   }
 
+  for (const { userId } of result.rows) {
+    await logRoleChange('role.added', role, userId, client, actorId);
+  }
   console.info(`Added role ${JSON.stringify(role)} to ${userIds.length} user(s)`);
 };
+
+const logRoleChange = (
+  type: 'role.added' | 'role.removed',
+  role: UserRole,
+  userId: UserId,
+  client?: PoolClient,
+  actorId?: UserId | null
+) =>
+  logActivity(
+    {
+      type,
+      actorId,
+      userId,
+      eventId: role.type === 'admin' ? undefined : role.eventId,
+      teamId: role.type === 'team-lead' ? role.teamId : undefined,
+      details: { role }
+    },
+    client
+  );
 
 /**
  * Removes a role from a list of users.
@@ -520,7 +550,10 @@ export const removeRoleFromUsers = async (
     queryParams.push(role.teamId);
   }
 
-  await db.query(query, queryParams);
+  const result = await db.query(query + ' RETURNING "userId"', queryParams);
+  for (const { userId } of result.rows) {
+    await logRoleChange('role.removed', role, userId, client);
+  }
 };
 
 /**

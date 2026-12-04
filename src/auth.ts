@@ -58,7 +58,7 @@ const grantOAuthAdminToUserIfConfigured = async (
   if (!user?.id || !isConfiguredOauthAdmin(user.email)) {
     return;
   }
-  await addRoleToUsers({ type: 'admin' }, [user.id]);
+  await addRoleToUsers({ type: 'admin' }, [user.id], undefined, null);
   console.info('[auth] Granted admin role to configured OAuth user (%s)', source);
 };
 
@@ -83,7 +83,7 @@ const seedConfiguredOauthAdminsOnStartup = async () => {
       return;
     }
 
-    await addRoleToUsers({ type: 'admin' }, userIds);
+    await addRoleToUsers({ type: 'admin' }, userIds, undefined, null);
     console.info('[auth] Seeded admin role for %d configured OAuth user(s)', userIds.length);
   } catch (error) {
     console.error('[auth] Failed to seed configured OAuth admin users', error);
@@ -129,7 +129,7 @@ const afterHook = createAuthMiddleware(async (ctx) => {
         console.info('[auth] System has no admins, granting admin role to new user');
         const returned = ctx.context.returned as { user?: { id: string } } | Error | undefined;
         if (returned && !(returned instanceof Error) && returned.user) {
-          await addRoleToUsers({ type: 'admin' }, [returned.user.id], client);
+          await addRoleToUsers({ type: 'admin' }, [returned.user.id], client, null);
         }
       }
     });

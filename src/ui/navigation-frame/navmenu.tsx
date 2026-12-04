@@ -9,6 +9,7 @@
 import {
   getEventShiftsPath,
   getEventsPath,
+  getLogPath,
   getMyShiftsPath,
   getQualificationsPath,
   getTeamsPath,
@@ -31,7 +32,8 @@ const AdminLinks: [string, string, UserRoleType[]?][] = [
   [getEventsPath(), 'events', ['admin']],
   [getQualificationsPath(), 'qualifications'],
   [getEventShiftsPath(), 'shifts'],
-  [getUsersDashboardPath(), 'volunteers', ['admin', 'organiser']]
+  [getUsersDashboardPath(), 'volunteers', ['admin', 'organiser']],
+  [getLogPath(), 'log', ['admin']]
 ];
 
 interface Props {

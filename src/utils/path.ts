@@ -59,6 +59,9 @@ export const getCloneEventPath = (eventId: string) =>
 export const getUpdateEventPath = (eventId: string) => `/update-event/${eventId}`;
 export const getEventShiftsPath = (): string => `/shifts`;
 
+// Admin paths
+export const getLogPath = (): string => '/log';
+
 // API paths
 export const getEventShiftsApiPath = (
   eventSlug: string,
