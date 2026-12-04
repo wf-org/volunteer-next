@@ -26,6 +26,7 @@
  * @author Michael Townsend <@continuities>
  */
 
+import { logActivity } from '@/service/activity-service';
 import pool from '@/db';
 import { stringToTime } from '@/utils/datetime';
 import { PoolClient } from 'pg';
@@ -328,13 +329,10 @@ export const createShift = async (
 
     const eventId = await getEventIdForTeam(db, shift.teamId);
     if (eventId) {
-      await syncShiftDescriptionsByTitleInEvent(
-        db,
-        eventId,
-        shift.title,
-        shift.description ?? ''
-      );
+      await syncShiftDescriptionsByTitleInEvent(db, eventId, shift.title, shift.description ?? '');
     }
+
+    await logActivity({ type: 'shift.created', shiftId: newShift.id }, client);
 
     if (useTransaction) {
       await db.query('COMMIT');
@@ -433,12 +431,7 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
 
     const eventId = await getEventIdForTeam(db, updatedShift.teamId);
     if (eventId) {
-      await syncShiftDescriptionsByTitleInEvent(
-        db,
-        eventId,
-        shift.title,
-        shift.description ?? ''
-      );
+      await syncShiftDescriptionsByTitleInEvent(db, eventId, shift.title, shift.description ?? '');
 
       // If the title changed, keep the old title group synchronized as well.
       if (previousShift?.title && previousShift.title !== shift.title) {
@@ -467,6 +460,18 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
       }
     }
 
+    await logActivity(
+      {
+        type: 'shift.updated',
+        shiftId: updatedShift.id,
+        details:
+          previousShift?.title && previousShift.title !== updatedShift.title
+            ? { previousTitle: previousShift.title }
+            : undefined
+      },
+      client
+    );
+
     if (useTransaction) {
       await db.query('COMMIT');
     }
@@ -489,6 +494,8 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
  */
 export const deleteShift = async (shiftId: ShiftId, client?: PoolClient): Promise<void> => {
   const db = client || pool;
+  // Logged first, while the shift's title and team can still be looked up
+  await logActivity({ type: 'shift.deleted', shiftId }, client);
   // Requirements will be automatically deleted due to ON DELETE CASCADE
   await db.query('DELETE FROM shift WHERE id = $1', [shiftId]);
   console.info('Deleted shift with id:', shiftId);
@@ -546,7 +553,11 @@ export const addVolunteerToShift = async (
     `,
     [shiftId, volunteerId]
   );
-  return (result.rowCount ?? 0) > 0;
+  const added = (result.rowCount ?? 0) > 0;
+  if (added) {
+    await logActivity({ type: 'shift.volunteer_added', shiftId, userId: volunteerId }, client);
+  }
+  return added;
 };
 
 /**
@@ -561,13 +572,16 @@ export const removeVolunteerFromShift = async (
   client?: PoolClient
 ): Promise<void> => {
   const db = client || pool;
-  await db.query(
+  const result = await db.query(
     `
     DELETE FROM shift_volunteer
     WHERE "shift_id" = $1 AND "user_id" = $2
     `,
     [shiftId, volunteerId]
   );
+  if ((result.rowCount ?? 0) > 0) {
+    await logActivity({ type: 'shift.volunteer_removed', shiftId, userId: volunteerId }, client);
+  }
 };
 
 /**

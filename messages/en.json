@@ -402,7 +402,8 @@
     "events": "Events",
     "qualifications": "Qualifications",
     "shifts": "Shifts",
-    "volunteers": "Volunteers"
+    "volunteers": "Volunteers",
+    "log": "Log"
   },
   "Metadata": {
     "description": "A system to support the organisation of alternative arts events"
@@ -543,5 +544,60 @@
   "TimeSelect": {
     "hour": "{parent} hour",
     "minute": "{parent} minute"
+  },
+  "LogPage": {
+    "title": "Activity Log",
+    "newer": "Newer",
+    "older": "Older",
+    "page": "Page {page}"
+  },
+  "LogFilters": {
+    "category": "Type",
+    "allCategories": "All types",
+    "signup": "Signups",
+    "shift": "Shifts",
+    "role": "Roles",
+    "email": "Emails",
+    "event": "Event",
+    "allEvents": "All events",
+    "from": "From",
+    "to": "To",
+    "clear": "Clear"
+  },
+  "LogList": {
+    "empty": "Nothing logged yet.",
+    "category": {
+      "signup": "Signup",
+      "shift": "Shift",
+      "role": "Role",
+      "email": "Email"
+    },
+    "system": "The system",
+    "unknownUser": "An unknown user",
+    "unknownShift": "a shift",
+    "unknownTeam": "a team",
+    "unknownRole": "a role",
+    "unknownRecipient": "an unknown recipient",
+    "shiftWithTeam": "{shift} ({team})",
+    "roleAdmin": "admin",
+    "roleOrganiser": "organiser",
+    "roleTeamLead": "team lead of {team}",
+    "volunteerAddedSelf": "{user} signed up for {shift}",
+    "volunteerAddedOther": "{actor} signed {user} up for {shift}",
+    "volunteerAddedSystem": "{user} was signed up for {shift}",
+    "volunteerRemovedSelf": "{user} cancelled {shift}",
+    "volunteerRemovedOther": "{actor} removed {user} from {shift}",
+    "volunteerRemovedSystem": "{user} was removed from {shift}",
+    "shiftCreated": "{actor} created {shift}",
+    "shiftUpdated": "{actor} edited {shift}",
+    "shiftRenamed": "{actor} edited {shift} (renamed from {previous})",
+    "shiftDeleted": "{actor} deleted {shift}",
+    "roleAdded": "{actor} made {user} {role}",
+    "roleRemoved": "{actor} removed {user} as {role}",
+    "emailSent": "Email sent to {to}: {subject}",
+    "emailPending": "Email waiting to send to {to}: {subject}",
+    "emailScheduled": "Email to {to} scheduled for {time}: {subject}",
+    "emailFailed": "Email to {to} failed {count, plural, one {# time} other {# times}}: {subject}",
+    "emailDropped": "Email to {to} not sent, nothing left to say: {subject}"
   }
 }

@@ -25,6 +25,45 @@ declare global {
   type DeferredTemplate = keyof DeferredTemplateParamsMap;
   type DeferredTemplateParams = DeferredTemplateParamsMap[DeferredTemplate];
 
+  /** Things recorded in the activity log ("email.dropped" is written by the mailer) */
+  type ActivityType =
+    | 'shift.volunteer_added'
+    | 'shift.volunteer_removed'
+    | 'shift.created'
+    | 'shift.updated'
+    | 'shift.deleted'
+    | 'role.added'
+    | 'role.removed'
+    | 'email.dropped';
+  /** Emails from the email queue, shown alongside the activity log */
+  type EmailLogType = 'email.sent' | 'email.failed' | 'email.pending';
+  type LogEntryType = ActivityType | EmailLogType;
+  type ActivityCategory = 'signup' | 'shift' | 'role' | 'email';
+
+  interface LogFilters {
+    category?: ActivityCategory;
+    eventId?: EventId;
+    searchQuery?: string;
+    /** YYYY-MM-DD, inclusive */
+    from?: string;
+    /** YYYY-MM-DD, inclusive */
+    to?: string;
+  }
+
+  interface LogEntry {
+    id: string;
+    at: Date;
+    type: LogEntryType;
+    actorId?: UserId;
+    actorName?: string;
+    userId?: UserId;
+    userName?: string;
+    eventId?: EventId;
+    eventName?: string;
+    details: { shiftTitle?: string; teamName?: string; role?: UserRole; [key: string]: unknown };
+    email?: { to?: string; subject?: string; template?: string; retries: number };
+  }
+
   type SendEmailResult =
     | {
         status: 'sent';
