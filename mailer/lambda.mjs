@@ -2,7 +2,12 @@
 // and started by web after it queues mail.
 // Plain .mjs because the Lambda runtime only resolves .js/.mjs/.cjs handlers;
 // Node 24 strips the types from the imported .ts file.
-import { RATE_LIMIT, sendQueuedEmails } from './job.ts';
+import { resolveSsmEnv } from './ssm-env.ts';
+
+// Settings may be ssm:/... references (e.g. MAILER_SECRET); resolve them before job.ts reads
+// them, once per cold start
+await resolveSsmEnv();
+const { RATE_LIMIT, sendQueuedEmails } = await import('./job.ts');
 
 // Stop starting batches when less than this much of the timeout is left.
 const MIN_REMAINING_MS = 30_000;

@@ -21,6 +21,7 @@
     "upload-cleaner:start": "docker compose -f docker-compose.db.yml --env-file .env.local up -d --build upload-cleaner",
     "upload-cleaner:stop": "docker compose -f docker-compose.db.yml --env-file .env.local stop upload-cleaner",
     "upload-cleaner:logs": "docker compose -f docker-compose.db.yml --env-file .env.local logs -f upload-cleaner",
+    "db:seed": "node --env-file-if-exists=.env.local db/seed.mts",
     "neon:migrate": "node --env-file-if-exists=.env.local db/migrator/cli.ts",
     "neon:sync": "node --env-file-if-exists=.env.local db/migrator/cli.ts --baseline",
     "prepare": "husky",

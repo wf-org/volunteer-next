@@ -1,5 +1,9 @@
 import cron from 'node-cron';
-import { RATE_LIMIT, sendQueuedEmails } from './job.ts';
+import { resolveSsmEnv } from './ssm-env.ts';
+
+// Settings may be ssm:/... references; resolve them before job.ts reads them
+await resolveSsmEnv();
+const { RATE_LIMIT, sendQueuedEmails } = await import('./job.ts');
 
 const CRON_SCHEDULE = process.env.CRON_SCHEDULE || '0 * * * *';
 

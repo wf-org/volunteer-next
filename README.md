@@ -22,8 +22,9 @@ A system to support the organisation of alternative arts festivals.
 5. Set up your database:
    - **Option A (Local Docker)**: Start the database: `npm run db:start`
    - **Option B (Neon or other hosted Postgres)**: Set `POSTGRES_URL` in `.env.local` (e.g. `postgresql://user:password@host/dbname?sslmode=require`) and run migrations: `npm run neon:migrate`
-6. Run development server: `npm run dev`
-7. Visit http://localhost:3000
+6. Optional: fill the local database with example data: `npm run db:seed` (`-- --reset` to start over). It prints the accounts you can sign in as.
+7. Run development server: `npm run dev`
+8. Visit http://localhost:3000
 
 ## Development workflow
 

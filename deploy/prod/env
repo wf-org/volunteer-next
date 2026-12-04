@@ -72,14 +72,14 @@ USE_EMAIL_QUEUE=true
 SHIFT_EMAIL_DELAY_MINUTES=5
 # <Minutes to wait after a shift signup before emailing, so several signups make one email (default 10; needs USE_EMAIL_QUEUE=true)>
 # Mailer job runs every hour and will pick up all queued emails
-MAILER_FUNCTION=ssm://volunteer-next/MAILER_FUNCTION
+MAILER_FUNCTION=ssm:/volunteer-next/MAILER_FUNCTION
 
 ## Base settings
 MAX_IMAGE_SIZE_BYTES=1MB
 DEFAULT_TEAM_CONTACT_ADDRESS=info@wildfireretreat.org
 #<Whether a team lead is required for each Team. Defaults to true.>
 REQUIRE_TEAM_LEAD=false
-WEB_URL=ssm://volunteer-next/WEB_URL
+WEB_URL=ssm:/volunteer-next/WEB_URL
 
 # Debugging flags
 # DEFAULT_THEME=<Default theme to use: system | light | dark>

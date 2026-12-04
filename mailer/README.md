@@ -26,6 +26,8 @@ The service requires the following environment variables:
 | WEB_URL           | Base URL of the web app, which builds deferred emails | (none; deferred emails fail)     |
 | MAILER_SECRET     | Shared secret for the web app's `/api/email/render`   | (none; deferred emails fail)     |
 
+Any variable can instead be a Parameter Store reference, `ssm:/path/to/parameter` (e.g. `MAILER_SECRET=ssm:/volunteer-next/MAILER_SECRET`). The mailer resolves them once at startup, before reading its settings, and fails to start if one is missing. This needs `ssm:GetParameters` on the parameters and `kms:Decrypt` on the key of any SecureString. Without references, no AWS call is made.
+
 ## Running
 
 - **docker compose**: the default image stage (`runner`) runs `index.ts`, which sends one batch of `RATE_LIMIT` emails on each `CRON_SCHEDULE` tick.
