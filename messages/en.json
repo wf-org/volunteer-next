@@ -13,7 +13,7 @@
     "yourTeams": "Your teams",
     "upcomingShifts": "Upcoming Shifts",
     "headingRightSide": "Why Volunteer?",
-    "descriptionRightSide": "WildFire’s success and sustainability depends directly on your participation through volunteering. We ask that you sign up for at least 5 hours of shifts when you purchase your ticket. Our volunteer shifts are super fun, and great way to meet some awesome folks. They allow us to keep ticket prices as low as possible. Only ticket holders can signup for shifts. There are plenty of ways to volunteer that aren’t listed here as well – teaching workshops, participating in the Showcase, Organizing, and more! For information about other volunteer opportunities that may not be listed, please contact info@wildfireretreat.org",
+    "descriptionRightSide": "WildFire’s success and sustainability depends directly on your participation through volunteering. We ask that you sign up for at least {required} hours of shifts when you purchase your ticket. Our volunteer shifts are super fun, and great way to meet some awesome folks. They allow us to keep ticket prices as low as possible. Only ticket holders can signup for shifts. There are plenty of ways to volunteer that aren’t listed here as well – teaching workshops, participating in the Showcase, Organizing, and more! For information about other volunteer opportunities that may not be listed, please contact info@wildfireretreat.org",
     "tips": "Tips for a Smooth Shift",
     "tipsDescription": "Make sure to check in before your shift! Plan to arrive 5-10 minutes early, and meet the Organizer(s).",
     "exploreTeams": "Explore teams",
@@ -248,10 +248,14 @@
   },
   "ShiftEmail": {
     "subject": "Your {eventName} shifts",
+    "heading": "Your shifts",
     "greeting": "Hello there, {name}!",
     "thanks": "Thanks for signing up to volunteer with {eventName} - we are excited to see you, and definitely can't make all the magic happen without your help.",
     "yourShifts": "Here are the shifts you have signed up for:",
-    "closing": "Thanks again and can’t wait to see you at {eventName}!"
+    "closing": "Thanks again and can’t wait to see you at {eventName}!",
+    "viewShifts": "You can view or change your shifts at <link></link>.",
+    "signOff": "Best regards,",
+    "signature": "Your {eventName} Event Team!"
   },
   "NotifyEmail": {
     "yourShifts": "Here are the shifts you have signed up for:"

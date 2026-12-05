@@ -4,6 +4,7 @@
  * @author Michael Townsend <@continuities>
  */
 
+import { EmailLayout, emailStyles } from '@/email/layout';
 import { getListByDate } from '@/utils/date';
 import { addHoursToTimeString, eventDayToDate, to12HourTimeString } from '@/utils/datetime';
 import { getTranslations } from 'next-intl/server';
@@ -42,7 +43,7 @@ const ShiftList = ({
   const shiftsByDate = getListByDate(shifts, (s) => eventDayToDate(event.startDate, s.eventDay));
   const timeFormat = event.timeFormat;
   return (
-    <ul>
+    <ul style={emailStyles.list}>
       {Object.entries(shiftsByDate).map(([date, shifts]) => (
         <li key={date}>
           <strong>{date}</strong>
@@ -81,15 +82,17 @@ const ShiftRow = ({
 export async function body(props: Props) {
   const t = await getTranslations(TEMPLATE_KEY);
   return (
-    <>
-      <pre style={{ fontFamily: 'inherit' }}>{props.body}</pre>
+    <EmailLayout event={props.event} heading={props.subject}>
+      <div style={{ ...emailStyles.paragraph, whiteSpace: 'pre-wrap' }}>{props.body}</div>
       {props.shifts && (
         <>
-          <p>{t('yourShifts')}</p>
+          <p style={emailStyles.paragraph}>
+            <strong style={emailStyles.strong}>{t('yourShifts')}</strong>
+          </p>
           <ShiftList event={props.event} shifts={props.shifts} teams={props.teams} />
         </>
       )}
-    </>
+    </EmailLayout>
   );
 }
 
