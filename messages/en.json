@@ -343,7 +343,7 @@
     "clear": "Clear"
   },
   "UserForm": {
-    "userName": "User Name",
+    "userName": "Attendee Name",
     "displayName": "Display Name",
     "userEmail": "User Email",
     "createButton": "Create User",
