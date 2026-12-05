@@ -1,11 +1,5 @@
 import { getPretixAttendeesForEvent } from '@/lib/pretix-ticket';
-import {
-  createUser,
-  syncEventVolunteers,
-  getUsers,
-  undeleteUser,
-  updateUser
-} from '@/service/user-service';
+import { createUser, syncEventVolunteers, getUsers, undeleteUser } from '@/service/user-service';
 import { checkAuthorisation, getCurrentEvent } from '@/session';
 import { getEventsPath, getUsersDashboardPath } from '@/utils/path';
 import { NextResponse } from 'next/server';
@@ -72,7 +66,6 @@ export const POST = async (): Promise<Response> => {
     );
 
     let createdCount = 0;
-    let updatedCount = 0;
     let undeletedCount = 0;
     const attendeeUserIds: UserId[] = [];
 
@@ -103,16 +96,8 @@ export const POST = async (): Promise<Response> => {
         undeletedCount += 1;
       }
 
-      const desiredChosenName = mergeName(attendee.name, attendee.email);
-      if (existing.chosenName !== desiredChosenName) {
-        await updateUser(existing.id, {
-          id: existing.id,
-          name: existing.name,
-          chosenName: desiredChosenName,
-          email: existing.email
-        });
-        updatedCount += 1;
-      }
+      // Existing users keep the name they chose; the Pretix name is only used when
+      // creating an account.
     }
 
     // Record ticket holders as event volunteers so they can be filtered by event before signing
@@ -135,7 +120,6 @@ export const POST = async (): Promise<Response> => {
       eventSlug: event.slug,
       attendeeCount: attendees.length,
       createdCount,
-      updatedCount,
       undeletedCount,
       cancelledCount
     });
@@ -144,7 +128,6 @@ export const POST = async (): Promise<Response> => {
       withImportStatus('success', {
         attendeeCount: attendees.length,
         createdCount,
-        updatedCount,
         undeletedCount,
         cancelledCount
       })

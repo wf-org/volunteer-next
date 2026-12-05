@@ -206,7 +206,7 @@
     "importVolunteersPending": "Importing…",
     "importVolunteersProcessingHint": "This can take a minute for large events.",
     "importVolunteersSuccessTitle": "Import complete",
-    "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {updatedCount} updated, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
+    "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
     "importVolunteersFailureTitle": "Import failed",
     "importVolunteersFailureMessage": "Couldn’t import volunteers from Pretix. Check the server logs and try again."
   },
