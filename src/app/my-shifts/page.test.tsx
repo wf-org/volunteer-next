@@ -55,6 +55,11 @@ jest.mock('@/email/template', () => ({
   sendEmailWithTemplate: jest.fn().mockResolvedValue({ status: 'sent' })
 }));
 
+jest.mock('@/service/email-service', () => ({
+  hasUnsentEmail: jest.fn().mockResolvedValue(false),
+  deleteUnsentEmail: jest.fn()
+}));
+
 const mockGetCurrentEvent = getCurrentEvent as jest.MockedFunction<typeof getCurrentEvent>;
 const mockGetCurrentEventOrRedirect = getCurrentEventOrRedirect as jest.MockedFunction<
   typeof getCurrentEventOrRedirect

@@ -127,6 +127,7 @@ export default function ShiftList({
             return (
               <ShiftCard
                 eventStartDate={event.startDate}
+                timeFormat={event.timeFormat}
                 shift={shift}
                 qualifications={requiredQualifications}
                 volunteers={shiftVolunteers[shift.id] || []}
@@ -145,6 +146,7 @@ export default function ShiftList({
       </Flex>
       {canEdit && (
         <ShiftDialog
+          timeFormat={event.timeFormat}
           startDate={event.startDate}
           teamId={teamId}
           qualifications={qualifications}

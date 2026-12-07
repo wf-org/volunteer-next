@@ -45,10 +45,11 @@ export default async function MyShifts() {
 
   const sendShiftEmail = async () => {
     'use server';
+    // Re-read: `shifts` is from when the page rendered and may include since-cancelled shifts
     const result = await sendUserShiftEmail({
       event,
       user,
-      shifts,
+      shifts: await getShiftsForVolunteer(event.id, user.id),
       teams
     });
     if (result.status === 'failed') {

@@ -21,12 +21,15 @@ import { ticketToString } from '@/utils/ticket';
 interface Props {
   onSubmit: (data: FormData) => Promise<void>;
   onUpload: (file: File) => Promise<string>;
+  maxImageSizeBytes: number;
   backOnCancel?: boolean;
   organiserOptions: VolunteerInfo[];
   editingEvent?: EventInfo;
   editingOrganiser?: VolunteerInfo;
   editingTicketRequirements?: Ticket[];
   ticketingContext?: TicketingContext;
+  /** Event to clone; prefills settings but not slug or dates */
+  cloneSource?: EventInfo;
 }
 
 const ticketsAreEqual = (a: Ticket, b: Ticket): boolean => ticketToString(a) === ticketToString(b);
@@ -34,12 +37,14 @@ const ticketsAreEqual = (a: Ticket, b: Ticket): boolean => ticketToString(a) ===
 export default function EventForm({
   onSubmit,
   onUpload,
+  maxImageSizeBytes,
   backOnCancel,
   organiserOptions,
   editingEvent,
   editingOrganiser,
   editingTicketRequirements,
-  ticketingContext
+  ticketingContext,
+  cloneSource
 }: Props) {
   const t = useTranslations('EventForm');
   const router = useRouter();
@@ -48,10 +53,12 @@ export default function EventForm({
   const today = new Date().toISOString().split('T')[0];
   const minEndDate = startDate?.length ? startDate : today;
   const [tickets, setTickets] = useState<Ticket[]>(editingTicketRequirements ?? []);
+  const defaults = editingEvent ?? cloneSource;
   return (
     <Flex asChild direction="column" align="start" gap="6">
       <form action={onSubmit}>
         {editingEvent && <input type="hidden" name="id" value={editingEvent.id} />}
+        {cloneSource && <input type="hidden" name="cloneFromId" value={cloneSource.id} />}
         <Flex direction="column" gap="4">
           <FormField
             name={t('eventName')}
@@ -64,7 +71,7 @@ export default function EventForm({
               id="event-name"
               placeholder={t('eventName')}
               autoComplete="off"
-              defaultValue={editingEvent?.name}
+              defaultValue={defaults?.name}
               required
             />
           </FormField>
@@ -118,6 +125,36 @@ export default function EventForm({
             />
           </FormField>
           <FormField
+            name={t('requiredVolunteerHours')}
+            description={t('requiredVolunteerHoursDescription')}
+            ariaId="required-volunteer-hours-label"
+          >
+            <TextField.Root
+              name="requiredVolunteerHours"
+              aria-labelledby="required-volunteer-hours-label"
+              id="required-volunteer-hours"
+              placeholder={t('requiredVolunteerHoursPlaceholder')}
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={defaults?.requiredVolunteerHours ?? 0}
+              required
+            />
+          </FormField>
+          <FormField
+            name={t('timeFormat')}
+            description={t('timeFormatDescription')}
+            ariaId="time-format-label"
+          >
+            <Select.Root required name="timeFormat" defaultValue={defaults?.timeFormat ?? '24h'}>
+              <Select.Trigger aria-labelledby="time-format-label" />
+              <Select.Content>
+                <Select.Item value="24h">{t('timeFormat24h')}</Select.Item>
+                <Select.Item value="12h">{t('timeFormat12h')}</Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </FormField>
+          <FormField
             name={t('eventOrganiser')}
             description={t('eventOrganiserDescription')}
             ariaId="event-organiser-label"
@@ -163,7 +200,12 @@ export default function EventForm({
             description={t('eventLogoDescription')}
             ariaId="event-logo-label"
           >
-            <ImageSelector name="logo" onSelect={onUpload} defaultValue={editingEvent?.logo} />
+            <ImageSelector
+              name="logo"
+              onSelect={onUpload}
+              defaultValue={defaults?.logo}
+              maxImageSizeBytes={maxImageSizeBytes}
+            />
           </FormField>
           <FormField
             name={t('eventLogoDark')}
@@ -173,7 +215,8 @@ export default function EventForm({
             <ImageSelector
               name="logoDark"
               onSelect={onUpload}
-              defaultValue={editingEvent?.logoDark}
+              defaultValue={defaults?.logoDark}
+              maxImageSizeBytes={maxImageSizeBytes}
             />
           </FormField>
           <FormField
@@ -185,7 +228,8 @@ export default function EventForm({
               size="small"
               name="favicon"
               onSelect={onUpload}
-              defaultValue={editingEvent?.favicon}
+              defaultValue={defaults?.favicon}
+              maxImageSizeBytes={maxImageSizeBytes}
             />
           </FormField>
 

@@ -5,9 +5,10 @@
  * - id: UUID (primary key)
  * - teamId: UUID (foreign key to team)
  * - title: string
+ * - description: string
  * - eventDay: smallint (day of event, e.g. 0 for first day)
  * - startTime: time (without timezone)
- * - durationHours: smallint
+ * - durationHours: numeric(7,2) (quarter-hour increments)
  * - minVolunteers: smallint
  * - maxVolunteers: smallint
  * - isActive: boolean
@@ -25,8 +26,10 @@
  * @author Michael Townsend <@continuities>
  */
 
+import { logActivity } from '@/service/activity-service';
 import pool from '@/db';
-import { stringToTime } from '@/utils/datetime';
+import { eventDayToDate, stringToTime } from '@/utils/datetime';
+import { diffShifts, type ShiftChange } from '@/utils/shift-diff';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
 
@@ -34,9 +37,11 @@ const rowToShift = (row: any): ShiftInfo => ({
   id: row.id,
   teamId: row.teamId,
   title: row.title,
+  description: row.description ?? '',
   eventDay: row.eventDay,
   startTime: stringToTime(row.startTime),
-  durationHours: row.durationHours,
+  durationHours: Number(row.durationHours),
+  volunteerHours: row.volunteerHours === null ? undefined : Number(row.volunteerHours),
   minVolunteers: row.minVolunteers,
   maxVolunteers: row.maxVolunteers,
   isActive: row.isActive,
@@ -68,9 +73,11 @@ const SHIFT_QUERY = `
     s."id",
     s."teamId", 
     s."title", 
+    s."description",
     s."eventDay", 
     s."startTime", 
     s."durationHours",
+    s."volunteerHours",
     s."minVolunteers",
     s."maxVolunteers",
     s."isActive",
@@ -166,6 +173,7 @@ export const getFilteredShiftsForEvent = cache(
     if (searchQuery) {
       params.push(`%${searchQuery}%`);
       whereClauses.push(`s."title" ILIKE $${params.length}`);
+      whereClauses.push(`s."description" ILIKE $${params.length}`);
     }
 
     const result = await pool.query(
@@ -221,6 +229,75 @@ const insertShiftRequirements = async (
 };
 
 /**
+ * What changed in a shift, with days as dates and requirements as qualification names, so
+ * the log still reads correctly if the event moves or a qualification is renamed or deleted.
+ */
+const getShiftChangesForLog = async (
+  db: PoolClient | typeof pool,
+  previous: ShiftInfo,
+  next: ShiftInfo,
+  eventId: EventId | null | undefined
+): Promise<ShiftChange[]> => {
+  const eventStart = eventId
+    ? (await db.query(`SELECT "startDate" FROM event WHERE id = $1`, [eventId])).rows[0]?.startDate
+    : undefined;
+  const qualificationIds = [
+    ...new Set([...(previous.requirements ?? []), ...(next.requirements ?? [])])
+  ];
+  const names = new Map<string, string>(
+    qualificationIds.length > 0
+      ? (
+          await db.query(`SELECT id, name FROM qualification WHERE id = ANY($1::uuid[])`, [
+            qualificationIds
+          ])
+        ).rows.map((row) => [row.id, row.name])
+      : []
+  );
+  return diffShifts(previous, next, {
+    dayLabel: eventStart
+      ? (day) => eventDayToDate(new Date(eventStart), day).toISOString().slice(0, 10)
+      : undefined,
+    qualificationName: (id) => names.get(id) ?? id
+  });
+};
+
+const getEventIdForTeam = async (
+  db: PoolClient | typeof pool,
+  teamId: TeamId
+): Promise<EventId | null> => {
+  const result = await db.query(
+    `
+    SELECT "eventId"
+    FROM team
+    WHERE id = $1
+    `,
+    [teamId]
+  );
+  return result.rows[0]?.eventId ?? null;
+};
+
+const syncShiftDescriptionsByTitleInEvent = async (
+  db: PoolClient | typeof pool,
+  eventId: EventId,
+  title: string,
+  description: string
+): Promise<void> => {
+  await db.query(
+    `
+    UPDATE shift s
+    SET
+      "description" = $3,
+      "updatedAt" = NOW()
+    FROM team t
+    WHERE s."teamId" = t.id
+      AND t."eventId" = $1
+      AND s."title" = $2
+    `,
+    [eventId, title, description]
+  );
+};
+
+/**
  * Creates a new shift in the database.
  * @param shift - The shift data, excluding the ID.
  * @param client - Optional database client for transaction support.
@@ -243,20 +320,24 @@ export const createShift = async (
       INSERT INTO shift (
         "teamId",
         "title",
+        "description",
         "eventDay",
         "startTime",
         "durationHours",
+        "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
         "isActive"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       RETURNING 
         "id",
         "teamId",
         "title",
+        "description",
         "eventDay",
         "startTime",
         "durationHours",
+        "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
         "isActive"
@@ -264,9 +345,11 @@ export const createShift = async (
       [
         shift.teamId,
         shift.title,
+        shift.description ?? '',
         shift.eventDay,
         shift.startTime,
         shift.durationHours,
+        shift.volunteerHours ?? null,
         shift.minVolunteers,
         shift.maxVolunteers,
         shift.isActive
@@ -277,6 +360,13 @@ export const createShift = async (
 
     await insertShiftRequirements(db, newShift.id, shift.requirements);
     newShift.requirements = shift.requirements ?? [];
+
+    const eventId = await getEventIdForTeam(db, shift.teamId);
+    if (eventId) {
+      await syncShiftDescriptionsByTitleInEvent(db, eventId, shift.title, shift.description ?? '');
+    }
+
+    await logActivity({ type: 'shift.created', shiftId: newShift.id }, client);
 
     if (useTransaction) {
       await db.query('COMMIT');
@@ -308,25 +398,33 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
   }
 
   try {
+    // The whole shift as it was, for the activity log's list of changes
+    const previousShiftResult = await db.query(`${SHIFT_QUERY} WHERE s.id = $1`, [shift.id]);
+    const previousShift: ShiftInfo | undefined = rowsToShifts(previousShiftResult.rows)[0];
+
     const result = await db.query(
       `
       UPDATE shift SET 
         "title" = $2,
-        "eventDay" = $3,
-        "startTime" = $4,
-        "durationHours" = $5,
-        "minVolunteers" = $6,
-        "maxVolunteers" = $7,
-        "isActive" = $8,
+        "description" = $3,
+        "eventDay" = $4,
+        "startTime" = $5,
+        "durationHours" = $6,
+        "volunteerHours" = $7,
+        "minVolunteers" = $8,
+        "maxVolunteers" = $9,
+        "isActive" = $10,
         "updatedAt" = NOW()
       WHERE id = $1
       RETURNING
         "id",
         "teamId",
         "title",
+        "description",
         "eventDay",
         "startTime",
         "durationHours",
+        "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
         "isActive"
@@ -334,9 +432,11 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
       [
         shift.id,
         shift.title,
+        shift.description ?? '',
         shift.eventDay,
         shift.startTime,
         shift.durationHours,
+        shift.volunteerHours ?? null,
         shift.minVolunteers,
         shift.maxVolunteers,
         shift.isActive
@@ -356,6 +456,48 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
     await insertShiftRequirements(db, updatedShift.id, shift.requirements);
 
     updatedShift.requirements = shift.requirements ?? [];
+
+    const eventId = await getEventIdForTeam(db, updatedShift.teamId);
+    if (eventId) {
+      await syncShiftDescriptionsByTitleInEvent(db, eventId, shift.title, shift.description ?? '');
+
+      // If the title changed, keep the old title group synchronized as well.
+      if (previousShift?.title && previousShift.title !== shift.title) {
+        const previousTitleDescriptionResult = await db.query(
+          `
+          SELECT s."description"
+          FROM shift s
+          JOIN team t ON s."teamId" = t.id
+          WHERE t."eventId" = $1
+            AND s."title" = $2
+          ORDER BY s."updatedAt" DESC
+          LIMIT 1
+          `,
+          [eventId, previousShift.title]
+        );
+
+        const previousTitleDescription = previousTitleDescriptionResult.rows[0]?.description;
+        if (typeof previousTitleDescription === 'string') {
+          await syncShiftDescriptionsByTitleInEvent(
+            db,
+            eventId,
+            previousShift.title,
+            previousTitleDescription
+          );
+        }
+      }
+    }
+
+    const changes = previousShift
+      ? await getShiftChangesForLog(db, previousShift, updatedShift, eventId)
+      : [];
+    // A save that changed nothing isn't worth a log entry
+    if (!previousShift || changes.length > 0) {
+      await logActivity(
+        { type: 'shift.updated', shiftId: updatedShift.id, details: { changes } },
+        client
+      );
+    }
 
     if (useTransaction) {
       await db.query('COMMIT');
@@ -379,6 +521,8 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
  */
 export const deleteShift = async (shiftId: ShiftId, client?: PoolClient): Promise<void> => {
   const db = client || pool;
+  // Logged first, while the shift's title and team can still be looked up
+  await logActivity({ type: 'shift.deleted', shiftId }, client);
   // Requirements will be automatically deleted due to ON DELETE CASCADE
   await db.query('DELETE FROM shift WHERE id = $1', [shiftId]);
   console.info('Deleted shift with id:', shiftId);
@@ -418,14 +562,15 @@ export const getShiftSignupCount = async (
  * @param shiftId - The ID of the shift to add the volunteer to.
  * @param volunteerId - The ID of the volunteer to add to the shift.
  * @param client - Optional database client for transaction support.
+ * @returns True if the volunteer was added, false if they were already on the shift.
  */
 export const addVolunteerToShift = async (
   shiftId: ShiftId,
   volunteerId: UserId,
   client?: PoolClient
-): Promise<void> => {
+): Promise<boolean> => {
   const db = client || pool;
-  await db.query(
+  const result = await db.query(
     `
     INSERT INTO shift_volunteer (
       "shift_id",
@@ -435,6 +580,11 @@ export const addVolunteerToShift = async (
     `,
     [shiftId, volunteerId]
   );
+  const added = (result.rowCount ?? 0) > 0;
+  if (added) {
+    await logActivity({ type: 'shift.volunteer_added', shiftId, userId: volunteerId }, client);
+  }
+  return added;
 };
 
 /**
@@ -449,13 +599,16 @@ export const removeVolunteerFromShift = async (
   client?: PoolClient
 ): Promise<void> => {
   const db = client || pool;
-  await db.query(
+  const result = await db.query(
     `
     DELETE FROM shift_volunteer
     WHERE "shift_id" = $1 AND "user_id" = $2
     `,
     [shiftId, volunteerId]
   );
+  if ((result.rowCount ?? 0) > 0) {
+    await logActivity({ type: 'shift.volunteer_removed', shiftId, userId: volunteerId }, client);
+  }
 };
 
 /**
@@ -523,9 +676,11 @@ export const getShiftsForVolunteers = cache(
       s."id",
       s."teamId", 
       s."title", 
+      s."description",
       s."eventDay", 
       s."startTime", 
       s."durationHours",
+      s."volunteerHours",
       s."minVolunteers",
       s."maxVolunteers",
       s."isActive",
@@ -573,7 +728,7 @@ export const getHoursForVolunteers = cache(
       `
       SELECT
       sv.user_id,
-      SUM(s."durationHours") AS total_hours
+      SUM(COALESCE(s."volunteerHours", s."durationHours")) AS total_hours
       FROM shift_volunteer sv
       JOIN shift s ON sv.shift_id = s.id
       WHERE sv.user_id = ANY($1)
@@ -586,8 +741,62 @@ export const getHoursForVolunteers = cache(
     );
     const hours: Record<UserId, number> = {};
     for (const row of result.rows) {
-      hours[row.user_id] = parseInt(row.total_hours, 10);
+      hours[row.user_id] = Number(row.total_hours);
     }
     return hours;
   }
 );
+
+/**
+ * Fetches shifts in an event that were imported from pretalx, keyed by their pretalx ref.
+ * @param eventId - The ID of the event.
+ * @return A map of pretalx ref ("<submission code>#<slot index>") to ShiftInfo.
+ */
+export const getPretalxShiftsForEvent = async (
+  eventId: EventId
+): Promise<Map<string, ShiftInfo>> => {
+  const result = await pool.query(
+    `
+    SELECT 
+      s."id",
+      s."teamId", 
+      s."title", 
+      s."description",
+      s."eventDay", 
+      s."startTime", 
+      s."durationHours",
+      s."volunteerHours",
+      s."minVolunteers",
+      s."maxVolunteers",
+      s."isActive",
+      s."pretalxRef",
+      r."qualificationId"
+    FROM shift s
+    LEFT JOIN requirement r ON s.id = r."shiftId"
+    JOIN team t ON s."teamId" = t.id
+    WHERE t."eventId" = $1
+      AND s."pretalxRef" IS NOT NULL
+    `,
+    [eventId]
+  );
+  const shifts = rowsToShifts(result.rows);
+  const refById = new Map<ShiftId, string>(
+    result.rows.map((row) => [row.id as ShiftId, row.pretalxRef as string])
+  );
+  return new Map(shifts.map((shift) => [refById.get(shift.id)!, shift]));
+};
+
+/**
+ * Links a shift to a pretalx talk slot.
+ * @param shiftId - The ID of the shift.
+ * @param pretalxRef - "<submission code>#<slot index>"
+ * @param client - Optional database client for transaction support.
+ */
+export const setShiftPretalxRef = async (
+  shiftId: ShiftId,
+  pretalxRef: string,
+  client?: PoolClient
+): Promise<void> => {
+  const db = client || pool;
+  await db.query(`UPDATE shift SET "pretalxRef" = $2 WHERE id = $1`, [shiftId, pretalxRef]);
+};

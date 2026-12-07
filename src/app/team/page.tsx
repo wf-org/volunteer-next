@@ -14,7 +14,7 @@ import { getCreateTeamPath, getTeamShiftsPath, getUpdateTeamPath } from '@/utils
 import { getShiftsForEvent } from '@/service/shift-service';
 import { recordToTeamFilters } from '@/utils/team-filters';
 import { getVolunteersForShifts } from '@/service/user-service';
-import { getPermissionsProfile } from '@/utils/permissions';
+import { filterVisibleShifts, getPermissionsProfile } from '@/utils/permissions';
 import NextLink from 'next/link';
 import { hasEventEnded, hasEventStarted } from '@/utils/date';
 import { getQualificationsForEvent } from '@/service/qualification-service';
@@ -32,18 +32,18 @@ export default async function TeamsDashboard({ searchParams }: PageProps<'/team'
   const event = await getCurrentEventOrRedirect();
 
   const editorRoles: UserRole[] = [{ type: 'admin' }, { type: 'organiser', eventId: event.id }];
+  const user = (await currentUser())!;
 
   const filters = recordToTeamFilters(await searchParams);
   const teams = await getFilteredTeamsForEvent(event.id, filters);
-  const shifts = await getShiftsForEvent(event.id);
-  const user = await currentUser();
+  const shifts = filterVisibleShifts(user, event, await getShiftsForEvent(event.id));
   const shiftVolunteers = await getVolunteersForShifts(
     shifts.map((shift) => shift.id),
     getPermissionsProfile(user),
     event.id
   );
   const hasEventAccess = await checkAuthorisation(editorRoles, true);
-  const hasTicket = await userHasTicket(user!.id, event.id);
+  const hasTicket = await userHasTicket(user.id, event.id);
   const leadTeamsIds = (await getMatchingRoles({ type: 'team-lead', eventId: event.id })).map(
     (role) => (role as TeamLeadRole).teamId
   );

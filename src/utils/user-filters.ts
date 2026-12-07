@@ -29,7 +29,10 @@ export function paramsToUserFilters(searchParams: URLSearchParams): UserFilters 
     withQualification: searchParams.get('withQualification') || undefined,
     withoutQualification: searchParams.get('withoutQualification') || undefined,
     onTeam: searchParams.get('onTeam') || undefined,
-    eventHours: asPositiveInteger(searchParams.get('eventHours'))
+    eventHours: asPositiveInteger(searchParams.get('eventHours')),
+    eventId: searchParams.get('eventId') || undefined,
+    belowMinimumHours: searchParams.get('belowMinimumHours') === 'true' || undefined,
+    cancelledTicket: searchParams.get('cancelledTicket') === 'true' || undefined
   };
 }
 
@@ -48,7 +51,10 @@ export function recordToUserFilters(
     withQualification: normalise(record['withQualification']),
     withoutQualification: normalise(record['withoutQualification']),
     onTeam: normalise(record['onTeam']),
-    eventHours: asPositiveInteger(normalise(record['eventHours']))
+    eventHours: asPositiveInteger(normalise(record['eventHours'])),
+    eventId: normalise(record['eventId']),
+    belowMinimumHours: record['belowMinimumHours'] === 'true' || undefined,
+    cancelledTicket: record['cancelledTicket'] === 'true' || undefined
   };
 }
 
@@ -97,6 +103,21 @@ export function userFiltersToParams(
     params.set('eventHours', String(filters.eventHours));
   } else {
     params.delete('eventHours');
+  }
+  if (filters.eventId) {
+    params.set('eventId', filters.eventId);
+  } else {
+    params.delete('eventId');
+  }
+  if (filters.belowMinimumHours) {
+    params.set('belowMinimumHours', 'true');
+  } else {
+    params.delete('belowMinimumHours');
+  }
+  if (filters.cancelledTicket) {
+    params.set('cancelledTicket', 'true');
+  } else {
+    params.delete('cancelledTicket');
   }
   return params;
 }

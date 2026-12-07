@@ -566,7 +566,9 @@ describe('removeRoleFromUsers', () => {
   it('removes a global role by type and user ids', async () => {
     await removeRoleFromUsers({ type: 'admin' }, ['u1', 'u2']);
     const { sql, params } = lastQuery();
-    expect(sql).toBe('DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[])');
+    expect(sql).toBe(
+      'DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[]) RETURNING "userId"'
+    );
     expect(params).toEqual(['admin', ['u1', 'u2']]);
   });
 
@@ -574,7 +576,7 @@ describe('removeRoleFromUsers', () => {
     await removeRoleFromUsers({ type: 'organiser', eventId: 'e1' }, ['u1']);
     const { sql, params } = lastQuery();
     expect(sql).toBe(
-      'DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[]) AND "eventId" = $3'
+      'DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[]) AND "eventId" = $3 RETURNING "userId"'
     );
     expect(params).toEqual(['organiser', ['u1'], 'e1']);
   });
@@ -583,7 +585,7 @@ describe('removeRoleFromUsers', () => {
     await removeRoleFromUsers({ type: 'team-lead', eventId: 'e1', teamId: 't1' }, ['u1']);
     const { sql, params } = lastQuery();
     expect(sql).toBe(
-      'DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[]) AND "eventId" = $3 AND "teamId" = $4'
+      'DELETE FROM role WHERE type = $1 AND "userId" = ANY($2::text[]) AND "eventId" = $3 AND "teamId" = $4 RETURNING "userId"'
     );
     expect(params).toEqual(['team-lead', ['u1'], 'e1', 't1']);
   });

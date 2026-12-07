@@ -21,8 +21,11 @@
     "upload-cleaner:start": "docker compose -f docker-compose.db.yml --env-file .env.local up -d --build upload-cleaner",
     "upload-cleaner:stop": "docker compose -f docker-compose.db.yml --env-file .env.local stop upload-cleaner",
     "upload-cleaner:logs": "docker compose -f docker-compose.db.yml --env-file .env.local logs -f upload-cleaner",
+    "db:seed": "node --env-file-if-exists=.env.local db/seed.mts",
     "neon:migrate": "./db/migrate-neon.sh",
     "neon:sync": "./db/migrate-neon.sh changelogSync",
+    "migrator:migrate": "node --env-file-if-exists=.env.local db/migrator/cli.ts",
+    "migrator:baseline": "node --env-file-if-exists=.env.local db/migrator/cli.ts --baseline",
     "prepare": "husky",
     "prod:build": "docker compose -f docker-compose.yml build",
     "prod:up": "docker compose -f docker-compose.yml up -d",
@@ -30,6 +33,9 @@
     "prod:logs": "docker compose -f docker-compose.yml logs -f volunteer-next"
   },
   "dependencies": {
+    "@aws-sdk/client-lambda": "^3.1165.0",
+    "@aws-sdk/client-s3": "^3.1165.0",
+    "@aws-sdk/client-ssm": "^3.1165.0",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/themes": "^3.2.1",
     "@tanstack/react-query": "^5.90.12",
@@ -41,6 +47,8 @@
     "pg": "^8.16.3",
     "react": "19.2.1",
     "react-dom": "19.2.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1"
   },
   "devDependencies": {

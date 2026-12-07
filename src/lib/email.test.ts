@@ -1,8 +1,18 @@
 import { sendUserShiftEmail, getNotifyVolunteersAction } from './email';
 import { sendEmailWithTemplate } from '@/email/template';
+import { startMailer } from '@/email/mailer';
+import { queueEmail } from '@/service/email-service';
+
+jest.mock('@/service/email-service', () => ({
+  queueEmail: jest.fn()
+}));
 
 jest.mock('@/email/template', () => ({
   sendEmailWithTemplate: jest.fn().mockResolvedValue({ status: 'sent' })
+}));
+
+jest.mock('@/email/mailer', () => ({
+  startMailer: jest.fn()
 }));
 
 jest.mock('@/session', () => ({
@@ -36,6 +46,48 @@ describe('sendUserShiftEmail', () => {
         shifts,
         teams
       }
+    });
+  });
+
+  describe('when batching', () => {
+    const originalQueueSetting = process.env.USE_EMAIL_QUEUE;
+    const event = { id: 'event-id', slug: 'event-slug' } as EventInfo;
+    const user = { id: 'user-id', email: 'user@example.com', chosenName: 'John' } as User;
+    const shifts = [{ eventDay: 1, startTime: '10:00' }] as ShiftInfo[];
+
+    afterEach(() => {
+      process.env.USE_EMAIL_QUEUE = originalQueueSetting;
+      jest.restoreAllMocks();
+    });
+
+    it('queues a deferred email, built when sent, and does not start the mailer', async () => {
+      process.env.USE_EMAIL_QUEUE = 'true';
+      const now = new Date('2026-12-01T12:00:00Z').getTime();
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+
+      const result = await sendUserShiftEmail({ event, user, shifts, teams: [], batch: true });
+
+      expect(result).toEqual({ status: 'queued' });
+      expect(queueEmail).toHaveBeenCalledWith({
+        key: 'ShiftEmail:event-slug:user-id',
+        to: 'user@example.com',
+        template: 'ShiftEmail',
+        params: { eventId: 'event-id', userId: 'user-id' },
+        sendAfter: new Date(now + 10 * 60_000)
+      });
+      expect(mockSendEmailWithTemplate).not.toHaveBeenCalled();
+      expect(startMailer).not.toHaveBeenCalled();
+    });
+
+    it('sends now when the email queue is disabled', async () => {
+      process.env.USE_EMAIL_QUEUE = 'false';
+
+      await sendUserShiftEmail({ event, user, shifts, teams: [], batch: true });
+
+      expect(queueEmail).not.toHaveBeenCalled();
+      expect(mockSendEmailWithTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({ props: expect.objectContaining({ shifts }) })
+      );
     });
   });
 });
@@ -75,6 +127,7 @@ describe('getNotifyVolunteersAction', () => {
     expect(mockSendEmailWithTemplate).toHaveBeenCalledWith({
       to: 'volunteer1@example.com',
       template: 'NotifyEmail',
+      startMailer: false,
       props: {
         subject: 'Test Subject',
         body: 'Test Body',
@@ -86,6 +139,7 @@ describe('getNotifyVolunteersAction', () => {
     expect(mockSendEmailWithTemplate).toHaveBeenCalledWith({
       to: 'volunteer2@example.com',
       template: 'NotifyEmail',
+      startMailer: false,
       props: {
         subject: 'Test Subject',
         body: 'Test Body',
@@ -127,10 +181,47 @@ describe('getNotifyVolunteersAction', () => {
     expect(mockSendEmailWithTemplate).toHaveBeenCalledWith({
       to: 'volunteer1@example.com',
       template: 'NotifyEmail',
+      startMailer: false,
       props: {
         subject: 'Test Subject',
         body: 'Test Body'
       }
     });
+  });
+
+  it('should start the mailer once after queueing all emails', async () => {
+    mockSendEmailWithTemplate.mockResolvedValue({ status: 'queued' });
+    const volunteers = [
+      { id: 'volunteer-1', email: 'volunteer1@example.com' },
+      { id: 'volunteer-2', email: 'volunteer2@example.com' }
+    ] as VolunteerInfo[];
+
+    const { getNotifyVolunteersAction } = await import('./email');
+    const result = await getNotifyVolunteersAction({
+      volunteers,
+      shiftsByVolunteerId: {},
+      event: { slug: 'event-slug' } as EventInfo,
+      teams: [],
+      acceptedRoles: []
+    })({ subject: 'Test Subject', body: 'Test Body', includeShifts: false });
+
+    expect(result).toEqual({ status: 'queued' });
+    expect(mockSendEmailWithTemplate).toHaveBeenCalledTimes(2);
+    expect(startMailer).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not start the mailer when emails were sent directly', async () => {
+    mockSendEmailWithTemplate.mockResolvedValue({ status: 'sent' });
+
+    const { getNotifyVolunteersAction } = await import('./email');
+    await getNotifyVolunteersAction({
+      volunteers: [{ id: 'volunteer-1', email: 'volunteer1@example.com' }] as VolunteerInfo[],
+      shiftsByVolunteerId: {},
+      event: { slug: 'event-slug' } as EventInfo,
+      teams: [],
+      acceptedRoles: []
+    })({ subject: 'Test Subject', body: 'Test Body', includeShifts: false });
+
+    expect(startMailer).not.toHaveBeenCalled();
   });
 });

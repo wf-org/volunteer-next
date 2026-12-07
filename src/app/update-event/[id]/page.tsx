@@ -18,7 +18,7 @@ import { usersToVolunteers, userToVolunteer } from '@/lib/volunteer';
 import { getPermissionsProfile } from '@/utils/permissions';
 import { getEventsPath } from '@/utils/path';
 import { hasEventStarted } from '@/utils/date';
-import { uploadImageAction } from '@/lib/image';
+import { getMaxImageSizeBytes, uploadImageAction } from '@/lib/image';
 import { getTicketingContext } from '@/service/pretix-service';
 import { validateTicketStrings } from '@/validator/ticket-validator';
 import {
@@ -69,7 +69,7 @@ export default async function UpdateEvent({ params }: PageProps<`/update-event/[
     await inTransaction(async (client) => {
       await updateEvent(newEvent, client);
       if (toRemove.length > 0) {
-        await removeRoleFromUsers(roleToAdd, toRemove, client);
+        await removeRoleFromUsers(roleToAdd, toRemove, client, 'event.updated');
       }
       if (shouldAdd) {
         await addRoleToUsers(roleToAdd, [organiser], client);
@@ -89,6 +89,7 @@ export default async function UpdateEvent({ params }: PageProps<`/update-event/[
   }
   const permissionsProfile = getPermissionsProfile(await currentUser());
   const volunteers = usersToVolunteers(await getUsers(), permissionsProfile);
+  const maxImageSizeBytes = getMaxImageSizeBytes();
   const organiser = userToVolunteer(
     (await getUsersWithRole({ type: 'organiser', eventId: event.id }))[0],
     permissionsProfile
@@ -105,6 +106,7 @@ export default async function UpdateEvent({ params }: PageProps<`/update-event/[
       <EventForm
         onSubmit={onSubmit}
         onUpload={uploadImageAction}
+        maxImageSizeBytes={maxImageSizeBytes}
         backOnCancel
         organiserOptions={volunteers}
         editingEvent={event}

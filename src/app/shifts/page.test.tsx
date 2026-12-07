@@ -62,6 +62,11 @@ jest.mock('@/email/template', () => ({
   sendEmailWithTemplate: jest.fn()
 }));
 
+jest.mock('@/service/email-service', () => ({
+  hasUnsentEmail: jest.fn().mockResolvedValue(false),
+  deleteUnsentEmail: jest.fn()
+}));
+
 jest.mock('@/ui/shift-overview-list', () => jest.fn());
 
 jest.mock('@/ui/add-shift-button', () => jest.fn());

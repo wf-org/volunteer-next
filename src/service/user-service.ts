@@ -4,6 +4,7 @@
  * @since 2025-11-10
  */
 
+import { logActivity } from '@/service/activity-service';
 import pool from '@/db';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
@@ -187,12 +188,73 @@ export const getFilteredUsers = cache(
         `EXISTS (SELECT 1 FROM shift_volunteer sv JOIN shift s ON sv.shift_id = s.id WHERE sv.user_id = u.id AND s."teamId" = $${queryParams.length})`
       );
     }
-    if (filters.eventHours !== undefined) {
-      queryParams.push(eventId, filters.eventHours);
+    // Hours filters use the filtered event if one is selected, otherwise the current event
+    const hoursEventId = filters.eventId ?? eventId;
+    if (filters.cancelledTicket && hoursEventId) {
+      // Replaces the event membership check below, which excludes cancelled tickets
+      queryParams.push(hoursEventId);
+      queryParts.push(
+        `EXISTS (
+          SELECT 1 FROM event_volunteer ev
+          WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
+            AND ev.cancelled_at IS NOT NULL
+        )`
+      );
+    } else if (filters.eventId) {
+      queryParams.push(filters.eventId);
+      // In the event = imported ticket holder, has a shift in it, or has a role in it,
+      // excluding anyone whose imported ticket has since been cancelled
+      queryParts.push(
+        `(
+          EXISTS (
+            SELECT 1 FROM event_volunteer ev
+            WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
+              AND ev.cancelled_at IS NULL
+          )
+          OR (
+            (
+              EXISTS (
+                SELECT 1
+                FROM shift_volunteer sv
+                JOIN shift s ON sv.shift_id = s.id
+                JOIN team t ON s."teamId" = t.id
+                WHERE sv.user_id = u.id AND t."eventId" = $${queryParams.length}
+              )
+              OR EXISTS (
+                SELECT 1 FROM role r
+                WHERE r."userId" = u.id AND r."eventId" = $${queryParams.length}
+              )
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM event_volunteer ev
+              WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
+                AND ev.cancelled_at IS NOT NULL
+            )
+          )
+        )`
+      );
+    }
+    if (filters.belowMinimumHours && hoursEventId) {
+      queryParams.push(hoursEventId);
       queryParts.push(
         `
         (
-        SELECT COALESCE(SUM(s."durationHours"), 0)
+        SELECT COALESCE(SUM(COALESCE(s."volunteerHours", s."durationHours")), 0)
+        FROM shift_volunteer sv
+        JOIN shift s ON s.id = sv.shift_id
+        JOIN team t ON s."teamId" = t.id
+        AND t."eventId" = $${queryParams.length}
+        WHERE sv.user_id = u.id
+        ) < (SELECT e."requiredVolunteerHours" FROM event e WHERE e.id = $${queryParams.length})
+        `
+      );
+    }
+    if (filters.eventHours !== undefined) {
+      queryParams.push(hoursEventId, filters.eventHours);
+      queryParts.push(
+        `
+        (
+        SELECT COALESCE(SUM(COALESCE(s."volunteerHours", s."durationHours")), 0)
         FROM shift_volunteer sv 
         JOIN shift s ON s.id=sv.shift_id 
         JOIN team t ON s."teamId" = t.id
@@ -375,26 +437,31 @@ export const updateUser = async (
  * @param role - The role to add.
  * @param userIds - The IDs of the users to add the role to.
  * @param client - Optional database client for transaction support.
+ * @param actorId - Who is giving the role, for the activity log; defaults to the signed-in user.
+ *   Pass null when the system does it (e.g. first-admin setup during sign-in).
  * @throws {Error} If the database query fails or the role is invalid.
  */
 export const addRoleToUsers = async (
   role: UserRole,
   userIds: UserId[],
-  client?: PoolClient
+  client?: PoolClient,
+  actorId?: UserId | null
 ): Promise<void> => {
   if (userIds.length === 0) {
     return;
   }
 
   const db = client || pool;
+  let result: { rows: { userId: UserId }[] };
 
   switch (role.type) {
     case 'admin':
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type")
         SELECT UNNEST($1::text[]), $2
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'admin']
       );
@@ -404,11 +471,12 @@ export const addRoleToUsers = async (
       if (!role.eventId) {
         throw new Error('Organiser role requires an eventId');
       }
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type", "eventId")
         SELECT UNNEST($1::text[]), $2, $3
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'organiser', role.eventId]
       );
@@ -418,11 +486,12 @@ export const addRoleToUsers = async (
       if (!role.eventId || !role.teamId) {
         throw new Error('Team-lead role requires both eventId and teamId');
       }
-      await db.query(
+      result = await db.query(
         `
         INSERT INTO role ("userId", "type", "eventId", "teamId")
         SELECT UNNEST($1::text[]), $2, $3, $4
         ON CONFLICT DO NOTHING
+        RETURNING "userId"
         `,
         [userIds, 'team-lead', role.eventId, role.teamId]
       );
@@ -432,8 +501,31 @@ export const addRoleToUsers = async (
       throw new Error(`Invalid role: ${JSON.stringify(role)}`);
   }
 
+  for (const { userId } of result.rows) {
+    await logRoleChange('role.added', role, userId, client, actorId);
+  }
   console.info(`Added role ${JSON.stringify(role)} to ${userIds.length} user(s)`);
 };
+
+const logRoleChange = (
+  type: 'role.added' | 'role.removed',
+  role: UserRole,
+  userId: UserId,
+  client?: PoolClient,
+  actorId?: UserId | null,
+  via?: ActivityType
+) =>
+  logActivity(
+    {
+      type,
+      actorId,
+      userId,
+      eventId: role.type === 'admin' ? undefined : role.eventId,
+      teamId: role.type === 'team-lead' ? role.teamId : undefined,
+      details: via ? { role, via } : { role }
+    },
+    client
+  );
 
 /**
  * Removes a role from a list of users.
@@ -444,7 +536,9 @@ export const addRoleToUsers = async (
 export const removeRoleFromUsers = async (
   role: UserRole,
   users: UserId[],
-  client?: PoolClient
+  client?: PoolClient,
+  /** What caused the removal, when it's a side effect (e.g. 'event.updated') */
+  via?: ActivityType
 ): Promise<void> => {
   const db = client || pool;
   const queryParams: any[] = [role.type, users];
@@ -459,7 +553,10 @@ export const removeRoleFromUsers = async (
     queryParams.push(role.teamId);
   }
 
-  await db.query(query, queryParams);
+  const result = await db.query(query + ' RETURNING "userId"', queryParams);
+  for (const { userId } of result.rows) {
+    await logRoleChange('role.removed', role, userId, client, undefined, via);
+  }
 };
 
 /**
@@ -624,4 +721,41 @@ export const getUserIdsForAccountIds = async (
     [accountIds, provider]
   );
   return new Map(result.rows.map((r) => [r.accountId, r.userId]));
+};
+
+/**
+ * Syncs an event's ticket holders (independent of shifts): the given users are recorded as
+ * active, and previously recorded users missing from the list are marked cancelled.
+ * @param eventId - The event the users belong to.
+ * @param activeUserIds - All users who currently hold a valid ticket for the event.
+ * @param client - Optional database client for transaction support.
+ * @returns How many users were newly added or reactivated, and how many were marked cancelled.
+ */
+export const syncEventVolunteers = async (
+  eventId: EventId,
+  activeUserIds: UserId[],
+  client?: PoolClient
+): Promise<{ activatedCount: number; cancelledCount: number }> => {
+  const db = client || pool;
+  const activated = await db.query(
+    `
+    INSERT INTO event_volunteer ("event_id", "user_id")
+    SELECT $1, unnest($2::text[])
+    ON CONFLICT ("event_id", "user_id") DO UPDATE
+      SET "cancelled_at" = NULL
+      WHERE event_volunteer."cancelled_at" IS NOT NULL
+    `,
+    [eventId, activeUserIds]
+  );
+  const cancelled = await db.query(
+    `
+    UPDATE event_volunteer
+    SET "cancelled_at" = NOW()
+    WHERE "event_id" = $1
+      AND "cancelled_at" IS NULL
+      AND NOT ("user_id" = ANY($2::text[]))
+    `,
+    [eventId, activeUserIds]
+  );
+  return { activatedCount: activated.rowCount ?? 0, cancelledCount: cancelled.rowCount ?? 0 };
 };

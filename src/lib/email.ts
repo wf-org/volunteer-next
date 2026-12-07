@@ -5,29 +5,66 @@
  */
 
 import { sendEmailWithTemplate } from '@/email/template';
+import { startMailer } from '@/email/mailer';
 import { checkAuthorisation } from '@/session';
+import { queueEmail } from '@/service/email-service';
+
+/** Default wait before a batched shift email is sent, so several signups make one email */
+const DEFAULT_SHIFT_EMAIL_DELAY_MINUTES = 10;
+
+const getShiftEmailDelayMs = (): number => {
+  const minutes = Number(process.env.SHIFT_EMAIL_DELAY_MINUTES);
+  return (
+    (Number.isFinite(minutes) && minutes >= 0 ? minutes : DEFAULT_SHIFT_EMAIL_DELAY_MINUTES) *
+    60_000
+  );
+};
+
+const isEmailQueueEnabled = (): boolean => process.env.USE_EMAIL_QUEUE === 'true';
+
+const getShiftEmailKey = (event: EventInfo, user: User): string =>
+  `ShiftEmail:${event.slug}:${user.id}`;
 
 /**
  * Send an email to a user about their volunteer shifts for an event
  * @param props.event - EventInfo for the event the user is volunteering for
  * @param props.user - User to send the email to
- * @param props.shifts - ShiftInfo[] for the shifts the user is signed up for
- * @param props.teams - TeamInfo[] for the teams the user is volunteering with
+ * @param props.shifts - ShiftInfo[] for the shifts the user is signed up for; used only when
+ *   the email is built now (not batched)
+ * @param props.teams - TeamInfo[] for the teams the user is volunteering with; used only when
+ *   the email is built now (not batched)
+ * @param props.batch - Queue the email for later and build it when it is sent, so it lists the
+ *   user's shifts as they are then and later signups within the delay make one email. Only has
+ *   an effect when the email queue is enabled; otherwise the email is sent now.
  * @returns SendEmailResult from the email sending attempt
  */
 export const sendUserShiftEmail = async ({
   event,
   user,
   shifts,
-  teams
+  teams,
+  batch = false
 }: {
   event: EventInfo;
   user: User;
   shifts: ShiftInfo[];
   teams: TeamInfo[];
-}): Promise<SendEmailResult> =>
-  sendEmailWithTemplate({
-    key: `ShiftEmail:${event.slug}:${user.id}`,
+  batch?: boolean;
+}): Promise<SendEmailResult> => {
+  const key = getShiftEmailKey(event, user);
+  if (batch && isEmailQueueEnabled()) {
+    // The scheduled mailer run sends it once sendAfter has passed
+    await queueEmail({
+      key,
+      to: user.email,
+      template: 'ShiftEmail',
+      params: { eventId: event.id, userId: user.id },
+      sendAfter: new Date(Date.now() + getShiftEmailDelayMs())
+    });
+    return { status: 'queued' };
+  }
+  return sendEmailWithTemplate({
+    key,
     to: user.email,
     template: 'ShiftEmail',
     props: {
@@ -37,6 +74,7 @@ export const sendUserShiftEmail = async ({
       teams
     }
   });
+};
 
 /**
  * Gets a server action for sending a notification email to volunteers
@@ -85,10 +123,14 @@ export const getNotifyVolunteersAction =
           return sendEmailWithTemplate({
             to: volunteer.email!, // we filtered out the ones without emails
             template: 'NotifyEmail',
-            props
+            props,
+            startMailer: false
           });
         })
     );
+    if (results.some((r) => r.status === 'queued')) {
+      await startMailer();
+    }
     let successStatus: 'sent' | 'queued' = 'sent';
     for (const r of results) {
       if (r.status === 'failed') {

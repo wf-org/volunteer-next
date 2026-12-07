@@ -15,16 +15,30 @@ WORKDIR /app
 # Copy package-related files first to leverage Docker's caching mechanism
 COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* .npmrc* ./
 
-# Install project dependencies with frozen lockfile for reproducible builds
-RUN --mount=type=cache,target=/root/.npm \
-  if [ -f package-lock.json ]; then \
-    npm ci --no-audit --no-fund; \
-  else \
-    echo "No lockfile found." && exit 1; \
-  fi
+# Install project dependencies with frozen lockfile for reproducible builds.
+# Keep this BuildKit-free so builds work without extra Docker flags.
+RUN if [ -f package-lock.json ]; then \
+      npm ci --no-audit --no-fund; \
+    else \
+      echo "No lockfile found." && exit 1; \
+    fi
 
 # ============================================
-# Stage 2: Run worker application
+# Stage 2: AWS Lambda image (build with --target lambda)
+# Invoked on a schedule by EventBridge; handler is lambda.handler.
+# ============================================
+
+FROM public.ecr.aws/lambda/nodejs:24 AS lambda
+
+ENV NODE_ENV=production
+
+COPY --from=dependencies /app/node_modules ${LAMBDA_TASK_ROOT}/node_modules
+COPY . ${LAMBDA_TASK_ROOT}/
+
+CMD ["lambda.handler"]
+
+# ============================================
+# Stage 3: Run worker application (default; long-running cron for docker compose)
 # ============================================
 
 FROM node:${NODE_VERSION} AS runner

@@ -6,12 +6,13 @@
 
 'use client';
 
-import { Button, Dialog, Flex, TextField, Text, Checkbox, Select } from '@radix-ui/themes';
+import { Button, Dialog, Flex, TextField, Text, Checkbox, Select, TextArea } from '@radix-ui/themes';
 import { useTranslations } from 'next-intl';
 import { EventDaySelect, TimeSelect } from '@/ui/datepicker';
 import FormDialog, { FormField } from '@/ui/form-dialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DeleteButton from '@/ui/delete-button';
+import { SHIFT_HOURS_STEP } from '@/validator/shift-validator';
 
 interface BaseProps {
   startDate: Date;
@@ -21,6 +22,7 @@ interface BaseProps {
   onClose?: () => void;
   onSubmit?: (data: FormData) => Promise<void>;
   onDelete?: (shiftId: ShiftId) => Promise<void>;
+  timeFormat?: '12h' | '24h';
 }
 
 type PropsWithTeam = BaseProps & { teamId: TeamId; teams?: never };
@@ -37,19 +39,39 @@ export default function ShiftDialog({
   editing = undefined,
   onClose,
   onSubmit,
-  onDelete
+  onDelete,
+  timeFormat
 }: Props) {
   const open = creating || Boolean(editing);
   const t = useTranslations('ShiftDialog');
   const title = t(editing ? (editing.id ? 'editShift' : 'copyShift') : 'addShift');
   const [currentMin, setCurrentMin] = useState<number>(editing?.minVolunteers ?? 0);
   const [currentTeam, setCurrentTeam] = useState<TeamId | undefined>(editing?.teamId ?? teamId);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockedRef = useRef(false);
+
+  const onSubmitOnce = async (data: FormData) => {
+    if (submitLockedRef.current || !onSubmit) {
+      return;
+    }
+    submitLockedRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await onSubmit(data);
+    } finally {
+      submitLockedRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     if (open) {
       setCurrentTeam(editing?.teamId ?? teamId);
       setCurrentMin(editing?.minVolunteers ?? 0);
+      setIsSubmitting(false);
+      submitLockedRef.current = false;
     }
-  }, [open]);
+  }, [open, editing?.teamId, editing?.minVolunteers, teamId]);
   const qualificationOptions = qualifications.filter((q) => !q.teamId || q.teamId === currentTeam);
   return (
     <FormDialog description={title} open={open} onClose={onClose}>
@@ -111,6 +133,19 @@ export default function ShiftDialog({
               required
             />
           </FormField>
+          <FormField
+            ariaId="shift-description"
+            name={t('description')}
+            description={t('descriptionDescription')}
+          >
+            <TextArea
+              defaultValue={editing?.description ?? ''}
+              aria-labelledby="shift-description"
+              name="description"
+              placeholder={t('descriptionPlaceholder')}
+              rows={4}
+            />
+          </FormField>
           <FormField ariaId="shift-day" name={t('shiftDay')} description={t('shiftDayDescription')}>
             <EventDaySelect
               startDate={startDate}
@@ -130,6 +165,7 @@ export default function ShiftDialog({
               ariaLabel={t('shiftTime')}
               name="shift-time"
               required
+              timeFormat={timeFormat}
             />
           </FormField>
           <FormField ariaId="shift-length" name={t('length')} description={t('lengthDescription')}>
@@ -137,9 +173,25 @@ export default function ShiftDialog({
               aria-labelledby="shift-length"
               name="durationHours"
               type="number"
-              min={1}
+              min={SHIFT_HOURS_STEP}
+              step={SHIFT_HOURS_STEP}
               defaultValue={editing?.durationHours ?? 0}
               required
+            />
+          </FormField>
+          <FormField
+            ariaId="shift-volunteer-hours"
+            name={t('volunteerHours')}
+            description={t('volunteerHoursDescription')}
+          >
+            <TextField.Root
+              aria-labelledby="shift-volunteer-hours"
+              name="volunteerHours"
+              type="number"
+              min={SHIFT_HOURS_STEP}
+              step={SHIFT_HOURS_STEP}
+              placeholder={t('volunteerHoursPlaceholder')}
+              defaultValue={editing?.volunteerHours ?? ''}
             />
           </FormField>
           <FormField
@@ -210,7 +262,12 @@ export default function ShiftDialog({
               {t('cancel')}
             </Button>
           </Dialog.Close>
-          <Button variant="soft" formAction={onSubmit} data-umami-event="Save shift dialog">
+          <Button
+            variant="soft"
+            formAction={onSubmitOnce}
+            disabled={isSubmitting}
+            data-umami-event="Save shift dialog"
+          >
             {t('save')}
           </Button>
         </Flex>

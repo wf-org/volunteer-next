@@ -1,0 +1,5 @@
+docker
+liquibase
+*.sh
+migrator/node_modules
+deploy/**

@@ -18,6 +18,72 @@ declare global {
   type OptionalKeys<T> = {
     [K in keyof T]-?: undefined extends T[K] ? K : never;
   }[keyof T];
+  /** Email templates the mailer can have built at send time, with the IDs each one needs */
+  type DeferredTemplateParamsMap = {
+    ShiftEmail: { eventId: EventId; userId: UserId };
+  };
+  type DeferredTemplate = keyof DeferredTemplateParamsMap;
+  type DeferredTemplateParams = DeferredTemplateParamsMap[DeferredTemplate];
+
+  /** Things recorded in the activity log ("email.dropped" is written by the mailer) */
+  type ActivityType =
+    | 'shift.volunteer_added'
+    | 'shift.volunteer_removed'
+    | 'shift.created'
+    | 'shift.updated'
+    | 'shift.deleted'
+    | 'role.added'
+    | 'role.removed'
+    | 'event.created'
+    | 'event.updated'
+    | 'event.deleted'
+    | 'event.archived'
+    | 'event.unarchived'
+    | 'team.created'
+    | 'team.updated'
+    | 'team.deleted'
+    | 'qualification.created'
+    | 'qualification.updated'
+    | 'qualification.deleted'
+    | 'qualification.granted'
+    | 'qualification.revoked'
+    | 'email.dropped';
+  /** Emails from the email queue, shown alongside the activity log */
+  type EmailLogType = 'email.sent' | 'email.failed' | 'email.pending';
+  type LogEntryType = ActivityType | EmailLogType;
+  type ActivityCategory =
+    | 'signup'
+    | 'shift'
+    | 'role'
+    | 'event'
+    | 'team'
+    | 'qualification'
+    | 'email';
+
+  interface LogFilters {
+    category?: ActivityCategory;
+    eventId?: EventId;
+    searchQuery?: string;
+    /** YYYY-MM-DD, inclusive */
+    from?: string;
+    /** YYYY-MM-DD, inclusive */
+    to?: string;
+  }
+
+  interface LogEntry {
+    id: string;
+    at: Date;
+    type: LogEntryType;
+    actorId?: UserId;
+    actorName?: string;
+    userId?: UserId;
+    userName?: string;
+    eventId?: EventId;
+    eventName?: string;
+    details: { shiftTitle?: string; teamName?: string; role?: UserRole; [key: string]: unknown };
+    email?: { to?: string; subject?: string; template?: string; retries: number };
+  }
+
   type SendEmailResult =
     | {
         status: 'sent';
@@ -90,6 +156,8 @@ declare global {
     slug: UrlSlug;
     startDate: Date;
     endDate: Date;
+    timeFormat?: '12h' | '24h';
+    requiredVolunteerHours?: number;
     archived?: boolean;
     logo?: string;
     logoDark?: string;
@@ -110,9 +178,11 @@ declare global {
     teamId: TeamId;
     isActive: boolean;
     title: string;
+    description?: string;
     eventDay: EventDay;
     startTime: TimeString;
     durationHours: number;
+    volunteerHours?: number;
     minVolunteers: number;
     maxVolunteers: number;
     requirements: QualificationId[];
@@ -192,6 +262,12 @@ declare global {
     withoutQualification?: QualificationId;
     onTeam?: TeamId;
     eventHours?: number;
+    /* Only volunteers with at least one shift in this event. Also the event used for hours filters. */
+    eventId?: EventId;
+    /* Only volunteers with fewer hours than the event's requiredVolunteerHours */
+    belowMinimumHours?: boolean;
+    /* Only volunteers whose imported Pretix ticket for the event has been cancelled */
+    cancelledTicket?: boolean;
   }
 
   interface TeamFilters {

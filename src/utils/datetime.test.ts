@@ -3,7 +3,8 @@ import {
   eventDayToDate,
   dateToEventDay,
   addHoursToTimeString,
-  eventDayTimeToDate
+  eventDayTimeToDate,
+  to12HourTimeString
 } from './datetime';
 
 describe('datetime utilities', () => {
@@ -49,6 +50,12 @@ describe('datetime utilities', () => {
       expect(addHoursToTimeString('23:30', 2)).toBe('01:30');
       expect(addHoursToTimeString('00:15', 25)).toBe('01:15');
     });
+
+    it('should add partial hours to a time string', () => {
+      expect(addHoursToTimeString('12:00', 1.5)).toBe('13:30');
+      expect(addHoursToTimeString('23:45', 0.25)).toBe('00:00');
+      expect(addHoursToTimeString('08:10', 2.75)).toBe('10:55');
+    });
   });
 
   describe('eventDayTimeToDate', () => {
@@ -56,6 +63,14 @@ describe('datetime utilities', () => {
       const eventStartDate = new Date('2023-01-01');
       const result = eventDayTimeToDate(eventStartDate, 1, '12:30');
       expect(result.toISOString()).toBe(new Date('2023-01-02T12:30:00.000Z').toISOString());
+    });
+  });
+
+  describe('to12HourTimeString', () => {
+    it('should format morning, noon, and midnight times in 12-hour format', () => {
+      expect(to12HourTimeString('09:05')).toBe('9:05 AM');
+      expect(to12HourTimeString('12:30')).toBe('12:30 PM');
+      expect(to12HourTimeString('00:15')).toBe('12:15 AM');
     });
   });
 });

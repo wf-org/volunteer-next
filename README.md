@@ -22,8 +22,9 @@ A system to support the organisation of alternative arts festivals.
 5. Set up your database:
    - **Option A (Local Docker)**: Start the database: `npm run db:start`
    - **Option B (Neon or other hosted Postgres)**: Set `POSTGRES_URL` in `.env.local` (e.g. `postgresql://user:password@host/dbname?sslmode=require`) and run migrations: `npm run neon:migrate`
-6. Run development server: `npm run dev`
-7. Visit http://localhost:3000
+6. Optional: fill the local database with example data: `npm run db:seed` (`-- --reset` to start over). It prints the accounts you can sign in as.
+7. Run development server: `npm run dev`
+8. Visit http://localhost:3000
 
 ## Development workflow
 
@@ -52,9 +53,23 @@ Sideburn uses its Pretix instance as the authentication provider for volunteerin
 7. Set the value of `OAUTH_DISCOVERY_URL` in `.env.local` to `{PRETIX_URI}/ORG_NAME/.well-known/openid-configuration` where `{PRETIX_URI}` is the URI of your Pretix instance. For local pretix as configured in step 1, this would be `http://localhost:8000`
 8. Profit!
 
+Optional: to seed admin users when OAuth is enabled, set `OAUTH_ADMIN_EMAILS` to a comma-separated list of email addresses (for example: `admin@example.org,ops@example.org`). On startup, existing matching users will be granted the admin role, and matching users will also be granted admin when they sign in via OAuth.
+
+### Importing volunteers from Pretix
+
+To import an event's Pretix attendees as volunteers:
+
+1. Set `PRETIX_API_TOKEN` to a Pretix API token that can read orders.
+2. Ensure each event's slug in this app matches the Pretix event slug.
+3. Optionally set `PRETIX_ORGANIZER` and `PRETIX_API_BASE_URL`.
+4. Optional strict filtering: set `PRETIX_REQUIRED_ITEM_IDS` to a comma-separated list of Pretix item IDs that should count as valid tickets (for example: `123,456`).
+
+By default, organizer slug and API base URL are inferred from `OAUTH_DISCOVERY_URL`.
+
 ## Ticketing integration with Pretix
 
 When using Pretix as an auth provider, volunteering can be restricted to ticket-holders. Enabling this requires the following environment:
+
 ```
 # Ticketing integration config
 TICKETING_PROVIDER=<Your TicketProvider here. Currently only supports 'pretix'>
@@ -65,6 +80,7 @@ PRETIX_HOST=<Your Pretix host here>
 PRETIX_API_KEY=<Your Pretix API token here>
 PRETIX_ORGANISER=<Your Pretix Organiser here>
 ```
+
 [Create a webhook in Pretix](https://docs.pretix.eu/dev/api/webhooks.html) with Target URL `https://your-volunteer-portal-url/webhook/pretix/{TICKETING_SECRET}/` and select at least the "Order marked as Paid" and "Order canceled" events.
 
 ## Production
@@ -91,6 +107,17 @@ Then set `POSTGRES_URL` (or the individual `POSTGRES_*` vars) in your deployment
 2. Build the production docker images: `npm run prod:build`
 3. Start the database: `npm run db:start`
 4. Start production docker containers: `npm run prod:up`
+
+### Deploying to AWS Lambda (optional)
+
+The app, [mailer](mailer), [upload cleaner](upload-cleaner) and a migration runner can run as AWS Lambda functions. Nothing here is active unless configured, so Docker deployments are unaffected:
+
+- **Images**: each Dockerfile has a `lambda` stage (`docker build --target lambda`). The app image includes the [AWS Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter), which only runs inside Lambda.
+- **Secrets**: any env var can be a Parameter Store reference, `ssm:/path/to/parameter`, resolved at startup. Without references, no AWS call is made.
+- **Uploads**: set `UPLOADS_BUCKET` to store uploaded images in S3 instead of on disk.
+- **Mailer**: set `MAILER_FUNCTION` for the app to invoke the mailer Lambda as soon as mail is queued.
+- **Migrations**: Lambda can't run Liquibase, so the `migrate` function runs [db/migrator](db/migrator), which applies the same `db/scripts` and records them in `schema_migrations` (importing Liquibase's history on first run). Run it locally with `npm run migrator:migrate`.
+- **CI/CD**: [.github/workflows/build-images.yml](.github/workflows/build-images.yml) builds the images, runs migrations and updates the functions on push to `main`. It only runs when the repository variable `AWS_DEPLOY_ROLE_ARN` is set; it also needs `AWS_REGION`, the `ECR_REPOSITORY_*` and `LAMBDA_FUNCTION_*` variables. Plain settings are in [deploy/prod/env](deploy/prod/env); secrets are in `deploy/prod/env.secrets.enc`, encrypted with [SOPS](https://github.com/getsops/sops) (see [.sops.yaml](.sops.yaml)).
 
 ## Services
 

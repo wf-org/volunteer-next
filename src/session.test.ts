@@ -53,7 +53,7 @@ const mockGetEventsById = getEventsById as jest.MockedFunction<typeof getEventsB
  * the given user (or null). currentUser calls headers() + getSession() + getUser(),
  * so all three need to be set up together.
  */
-const mockUserAs = (user: { roles: { type: string }[] } | null) => {
+const mockUserAs = (user: { roles: { type: string }[]; email?: string } | null) => {
   if (user === null) {
     mockGetSession.mockResolvedValueOnce(null);
   } else {
@@ -111,6 +111,8 @@ describe('currentUser', () => {
 describe('checkAuthorisation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHeaders.mockResolvedValue(new Headers());
+    mockGetEventsById.mockResolvedValue([] as never);
   });
   it('should redirect if user is not logged in', async () => {
     mockUserAs(null);
@@ -131,7 +133,7 @@ describe('checkAuthorisation', () => {
   });
 
   it('should return true if user has an accepted role', async () => {
-    mockUserAs({ roles: [{ type: 'admin' }] });
+    mockUserAs({ roles: [{ type: 'admin' }], email: 'admin@example.org' });
 
     const result = await checkAuthorisation([{ type: 'admin' }]);
 
@@ -200,7 +202,7 @@ describe('getCurrentEvent', () => {
   });
 
   it('should return the event if x-event-id header is present', async () => {
-    const mockEvent = { id: 'event-id', name: 'Test Event' };
+    const mockEvent = { id: 'event-id', slug: 'my-event' };
     mockHeaders.mockResolvedValueOnce(new Headers({ 'x-event-id': 'event-id' }));
     mockGetEventsById.mockResolvedValueOnce([mockEvent] as never);
 
@@ -225,7 +227,7 @@ describe('getCurrentEventOrRedirect', () => {
   });
 
   it('should return the event if found', async () => {
-    const mockEvent = { id: 'event-id', name: 'Test Event' };
+    const mockEvent = { id: 'event-id', slug: 'my-event' };
     mockHeaders.mockResolvedValueOnce(new Headers({ 'x-event-id': 'event-id' }));
     mockGetEventsById.mockResolvedValueOnce([mockEvent] as never);
 

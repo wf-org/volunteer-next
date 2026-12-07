@@ -1,30 +1,41 @@
 import { getUser } from '@/service/user-service';
-import { canAccess, getPermissionsProfile } from '@/utils/permissions';
+import { canAccess } from '@/utils/permissions';
+
+/**
+ * Shortens a name to the first word plus the last word's initial ("Jane Q. Smith" -> "Jane S."),
+ * matching how the database derives a default chosen name. Single-word names are unchanged.
+ * @param name The name to shorten
+ * @returns The shortened name
+ */
+export const abbreviateName = (name: string): string => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) {
+    return parts[0] ?? '';
+  }
+  const lastInitial = Array.from(parts[parts.length - 1])[0];
+  return `${parts[0]} ${lastInitial.toUpperCase()}.`;
+};
 
 const stripPII = (user: User, profile: PermissionsProfile): VolunteerInfo => {
+  const isSelf = user.id === profile.userId;
+  const canAccessFullName = isSelf || canAccess('VolunteerInfo', 'fullName', profile);
+  const canAccessEmail = isSelf || canAccess('VolunteerInfo', 'email', profile);
+
+  // Chosen names can hold a full name (e.g. from the Pretix import), so only people who may
+  // see full names get it unshortened
   const volunteer: VolunteerInfo = {
     id: user.id,
-    displayName: user.chosenName
+    displayName: canAccessFullName ? user.chosenName : abbreviateName(user.chosenName ?? '')
   };
 
-  const isSelf = user.id === profile.userId;
-  // If the currentUser can access the email, we can skip the extra getPermissionsProfile call
-  const canAccessEmail = isSelf || canAccess('VolunteerInfo', 'email', profile);
-  const userPermissionsProfile = canAccessEmail ? null : getPermissionsProfile(user);
-
-  if (isSelf || canAccess('VolunteerInfo', 'fullName', profile)) {
+  if (canAccessFullName) {
     volunteer.fullName = user.name;
     if (!user.chosenName) {
       volunteer.displayName = user.name;
     }
   }
 
-  // We need to share email addresses of organisers and team leads so people can reach them
-  if (
-    canAccessEmail ||
-    userPermissionsProfile?.['team-lead'] ||
-    userPermissionsProfile?.organiser
-  ) {
+  if (canAccessEmail) {
     volunteer.email = user.email;
   }
 

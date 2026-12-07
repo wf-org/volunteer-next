@@ -54,14 +54,21 @@ export const getQualificationDetailsPath = (qualificationId: string) =>
 export const getEventsPath = () => '/events';
 export const getNoEventsPath = () => '/no-events';
 export const getCreateEventPath = () => '/create-event';
+export const getCloneEventPath = (eventId: string) =>
+  `/create-event?from=${encodeURIComponent(eventId)}`;
 export const getUpdateEventPath = (eventId: string) => `/update-event/${eventId}`;
 export const getEventShiftsPath = (): string => `/shifts`;
+
+// Admin paths
+export const getLogPath = (): string => '/log';
 
 // API paths
 export const getEventShiftsApiPath = (
   eventSlug: string,
   params?: { format: 'csv' | 'json' }
 ): string => `/api/event/${eventSlug}/shifts?format=${params?.format ?? 'json'}`;
+export const getImportPretalxApiPath = (eventSlug: string): string =>
+  `/api/event/${eventSlug}/shifts/import-pretalx`;
 export const getTeamShiftsApiPath = (
   eventSlug: string,
   teamSlug: string,
