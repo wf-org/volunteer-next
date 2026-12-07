@@ -43,7 +43,7 @@ describe('userToVolunteer display name', () => {
   it.each<[string, Partial<PermissionsProfile>]>([
     ['admins', { admin: true }],
     ['team leads', { 'team-lead': true }],
-    ['organisers', { organiser: true }]
+    ['organizers', { organiser: true }]
   ])('shows the full chosen name to %s', (_, overrides) => {
     const volunteer = userToVolunteer(user, profile(overrides));
     expect(volunteer.displayName).toBe('Jane Smith');

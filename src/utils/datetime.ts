@@ -98,3 +98,25 @@ export const eventDayTimeToDate = (
   date.setUTCHours(hours, minutes, 0, 0);
   return date;
 };
+
+/**
+ * Describes when a shift happens, e.g. "Sat, Jul 4, 10:00–12:00", in the event's time format
+ * @param event - The event the shift belongs to (for its start date and time format)
+ * @param shift - The shift
+ * @returns The shift's day and start–end time
+ */
+export const formatShiftWhen = (
+  event: Pick<EventInfo, 'startDate' | 'timeFormat'>,
+  shift: Pick<ShiftInfo, 'eventDay' | 'startTime' | 'durationHours'>
+): string => {
+  const day = eventDayToDate(event.startDate, shift.eventDay).toLocaleDateString('en', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC'
+  });
+  const end = addHoursToTimeString(shift.startTime, Number(shift.durationHours));
+  const format = (time: TimeString) =>
+    event.timeFormat === '12h' ? to12HourTimeString(time) : time;
+  return `${day}, ${format(shift.startTime)}–${format(end)}`;
+};

@@ -204,4 +204,88 @@ describe('ShiftCard', () => {
       );
     }
   );
+  it('shows the error message returned by a refused signup', async () => {
+    const onSignupMock = jest
+      .fn()
+      .mockResolvedValue({ error: 'Overlaps with a shift you are signed up for' });
+    render(
+      <ShiftCard
+        shift={{ ...mockShift, requirements: [] }}
+        volunteers={[]}
+        onSignup={onSignupMock}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'signup' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Overlaps with a shift you are signed up for'
+    );
+  });
+
+  it('shows a badge only on shifts that allow overlap', () => {
+    const { rerender } = render(
+      <ShiftCard shift={{ ...mockShift, requirements: [] }} volunteers={[]} />
+    );
+    expect(screen.queryByText('allowsOverlap')).not.toBeInTheDocument();
+
+    rerender(
+      <ShiftCard shift={{ ...mockShift, requirements: [], allowOverlap: true }} volunteers={[]} />
+    );
+    expect(screen.getByText('allowsOverlap')).toHaveAttribute('title', 'allowsOverlapDescription');
+  });
+
+  it('makes a refused signup prominent: titled, scrolled into view and dismissable', async () => {
+    const scrollIntoView = jest.spyOn(window.HTMLElement.prototype, 'scrollIntoView');
+    const onSignupMock = jest.fn().mockResolvedValue({ error: 'It clashes with Gate' });
+    render(
+      <ShiftCard
+        shift={{ ...mockShift, requirements: [] }}
+        volunteers={[]}
+        onSignup={onSignupMock}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'signup' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('signupRefusedTitle');
+    expect(alert).toHaveTextContent('It clashes with Gate');
+    expect(scrollIntoView).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a generic message when the signup fails unexpectedly', async () => {
+    const onSignupMock = jest.fn().mockRejectedValue(new Error('boom'));
+    render(
+      <ShiftCard
+        shift={{ ...mockShift, requirements: [] }}
+        volunteers={[]}
+        onSignup={onSignupMock}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'signup' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('signupFailed');
+  });
+
+  it('shows no error after a successful signup', async () => {
+    const onSignupMock = jest.fn().mockResolvedValue(undefined);
+    render(
+      <ShiftCard
+        shift={{ ...mockShift, requirements: [] }}
+        volunteers={[]}
+        onSignup={onSignupMock}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'signup' }));
+
+    await screen.findByRole('button', { name: 'signup' });
+    expect(onSignupMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

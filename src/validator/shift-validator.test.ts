@@ -40,8 +40,25 @@ describe('validateNewShift', () => {
       minVolunteers: 2,
       maxVolunteers: 5,
       isActive: true,
+      allowOverlap: false,
       requirements: ['qualification-id']
     });
+  });
+
+  it('reads the allow-overlap checkbox', () => {
+    const result = validateNewShift(
+      createFormData({
+        teamId: 'team-123',
+        title: 'On call',
+        'shift-day': '1',
+        'shift-time': '08:00',
+        durationHours: '12',
+        minVolunteers: '1',
+        maxVolunteers: '1',
+        allowOverlap: 'on'
+      })
+    );
+    expect(result.allowOverlap).toBe(true);
   });
 
   it('throws an error if teamId is missing', () => {
@@ -345,6 +362,7 @@ describe('validateExistingShift', () => {
       minVolunteers: 2,
       maxVolunteers: 5,
       isActive: true,
+      allowOverlap: false,
       requirements: []
     });
   });

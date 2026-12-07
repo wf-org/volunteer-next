@@ -140,7 +140,7 @@ describe('canViewShift', () => {
     );
   });
 
-  it('shows inactive shifts to admins, event organisers and the team lead', () => {
+  it('shows inactive shifts to admins, event organizers and the team lead', () => {
     expect(canViewShift(user([{ type: 'admin' }]), event, shift(false))).toBe(true);
     expect(canViewShift(user([{ type: 'organiser', eventId: 'e1' }]), event, shift(false))).toBe(
       true

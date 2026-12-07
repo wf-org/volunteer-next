@@ -42,13 +42,13 @@ export default async function UpdateEvent({ params }: PageProps<`/update-event/[
     }
 
     const roleToAdd: UserRole = { type: 'organiser', eventId: newEvent.id };
-    const existingOrganisers = await getUsersWithRole(roleToAdd);
+    const existingorganizers = await getUsersWithRole(roleToAdd);
     // Only currently supporting a single organiser, so remove all who aren't the new one
-    // If we are removing all existing organisers, it means we need to add the new one
-    const toRemove = existingOrganisers
+    // If we are removing all existing organizers, it means we need to add the new one
+    const toRemove = existingorganizers
       .map((user) => user.id)
       .filter((userId) => userId !== organiser);
-    const shouldAdd = toRemove.length === existingOrganisers.length;
+    const shouldAdd = toRemove.length === existingorganizers.length;
 
     await inTransaction(async (client) => {
       await updateEvent(newEvent, client);

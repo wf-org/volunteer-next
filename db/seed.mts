@@ -44,7 +44,7 @@ const random = () => {
   state = (state * 1664525 + 1013904223) % 2 ** 32;
   return state / 2 ** 32;
 };
-const pick = <T>(list: T[]): T => list[Math.floor(random() * list.length)];
+const pick = <T,>(list: T[]): T => list[Math.floor(random() * list.length)];
 
 const addDays = (date: Date, days: number) => {
   const copy = new Date(date);
@@ -241,6 +241,9 @@ try {
     teamName: string;
     max: number;
     needsFirstAid: boolean;
+    /** Minutes from the start of day 0, for keeping signups from overlapping */
+    start: number;
+    end: number;
   };
   const shifts: SeededShift[] = [];
   for (const team of teams) {
@@ -273,7 +276,18 @@ try {
             [id, firstAid]
           );
         }
-        shifts.push({ id, title, teamId: team.id, teamName: team.spec.name, max, needsFirstAid });
+        const [hh, mm] = startTime.split(':').map(Number);
+        const start = day * 24 * 60 + hh * 60 + mm;
+        shifts.push({
+          id,
+          title,
+          teamId: team.id,
+          teamName: team.spec.name,
+          max,
+          needsFirstAid,
+          start,
+          end: start + hours * 60
+        });
       }
     }
   }
@@ -370,9 +384,15 @@ try {
   for (const shift of shifts) {
     const pool = shift.needsFirstAid ? firstAiders : volunteers;
     const target = Math.min(shift.max, Math.floor(random() * (shift.max + 2)));
+    // Only people who are free then, as the app refuses overlapping signups
+    const free = pool.filter((person) =>
+      (signupsByUser.get(person.id) ?? []).every(
+        (other) => other.end <= shift.start || shift.end <= other.start
+      )
+    );
     const chosen = new Set<(typeof pool)[number]>();
-    while (chosen.size < Math.min(target, pool.length)) {
-      chosen.add(pick(pool));
+    while (chosen.size < Math.min(target, free.length)) {
+      chosen.add(pick(free));
     }
     for (const person of chosen) {
       await client.query(`INSERT INTO shift_volunteer (shift_id, user_id) VALUES ($1, $2)`, [

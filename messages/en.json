@@ -35,7 +35,7 @@
     "cloneDescription": "Teams, shifts and qualifications from \"{name}\" will be copied to the new event. Volunteers and sign-ups are not copied."
   },
   "UpdateEventPage": {
-    "title": "Update Event"
+    "title": "Edit Event"
   },
   "TeamsDashboardPage": {
     "title": "All teams",
@@ -67,7 +67,7 @@
       "title": "Shifts",
       "ticketRequiredBannerTitle": "Ticket required",
       "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts.",
-      "signupOverlap": "This shift overlaps with a shift you're already signed up for: {shifts}",
+      "signupOverlap": "It overlaps with a shift you're already doing: {shifts}. Cancel that one first if you'd rather do this shift.",
       "signupFull": "Sorry, this shift just filled up."
     },
     "VolunteersTab": {
@@ -236,7 +236,9 @@
     "noShifts": "Not signed up for any shifts.",
     "assignShiftLabel": "Assign Shift to Volunteer",
     "assignShiftDescription": "Active shifts that haven't ended and have space",
-    "assignShift": "Assign Shift"
+    "assignShift": "Assign Shift",
+    "assignShiftOptionOverlaps": "{label} (overlaps)",
+    "assignShiftOverlapWarning": "This shift overlaps with {shifts}, which this volunteer is already signed up for. You can still assign it."
   },
   "NoEventsPage": {
     "title": "No events",
@@ -260,7 +262,7 @@
     "logo": "Logo image"
   },
   "MenuCard": {
-    "update": "Update",
+    "update": "Edit",
     "clone": "Clone",
     "delete": "Delete",
     "archive": "Archive",
@@ -425,7 +427,11 @@
     "cancel": "Cancel Shift",
     "full": "Shift is full!",
     "signupFailed": "Couldn't sign you up. Please try again.",
-    "inactive": "Inactive: hidden from volunteers"
+    "inactive": "Inactive: hidden from volunteers",
+    "signupRefusedTitle": "You weren't signed up",
+    "dismiss": "Dismiss",
+    "allowsOverlap": "Can overlap",
+    "allowsOverlapDescription": "Volunteers can do this shift at the same time as other shifts"
   },
   "ShiftDialog": {
     "cancel": "Cancel",
@@ -450,7 +456,7 @@
     "minVolunteersDescription": "The minimum number of volunteers needed.",
     "maxVolunteers": "Maximum Volunteers Needed",
     "maxVolunteersDescription": "The maximum number of volunteers needed.",
-    "active": "Active (inactive shifts are only visible to admins, organisers and this team's leads)",
+    "active": "Active (inactive shifts are only visible to admins, organizers and this team's leads)",
     "requirements": "Shift Requirements",
     "requirementsDescription": "Qualifications that volunteers must have to sign up for this shift. Optional.",
     "none": "None",
@@ -459,7 +465,8 @@
     "descriptionPlaceholder": "What volunteers will do on this shift",
     "volunteerHours": "Volunteer hours",
     "volunteerHoursDescription": "Hours credited for this shift. Leave blank to use the shift length.",
-    "volunteerHoursPlaceholder": "Shift length"
+    "volunteerHoursPlaceholder": "Shift length",
+    "allowOverlap": "Allow overlap (volunteers can hold this shift at the same time as others, e.g. on-call)"
   },
   "ManageQualifications": {
     "add": "Add Qualification",

@@ -18,6 +18,9 @@ declare global {
   type OptionalKeys<T> = {
     [K in keyof T]-?: undefined extends T[K] ? K : never;
   }[keyof T];
+  /** Returned by a shift signup action when the signup was refused for a reason to show the user */
+  type SignupResult = { error: string };
+
   /** Email templates the mailer can have built at send time, with the IDs each one needs */
   type DeferredTemplateParamsMap = {
     ShiftEmail: { eventId: EventId; userId: UserId };
@@ -154,6 +157,8 @@ declare global {
     id: ShiftId;
     teamId: TeamId;
     isActive: boolean;
+    /** May be held at the same time as other shifts; skipped by the overlap checks */
+    allowOverlap?: boolean;
     title: string;
     description?: string;
     eventDay: EventDay;
