@@ -158,7 +158,6 @@ export default async function UsersDashboardPage({ searchParams }: PageProps<'/u
   const importStatus = getValue('importStatus');
   const attendeeCount = Number(getValue('attendeeCount') ?? 0);
   const createdCount = Number(getValue('createdCount') ?? 0);
-  const updatedCount = Number(getValue('updatedCount') ?? 0);
   const undeletedCount = Number(getValue('undeletedCount') ?? 0);
   const cancelledCount = Number(getValue('cancelledCount') ?? 0);
 
@@ -182,7 +181,6 @@ export default async function UsersDashboardPage({ searchParams }: PageProps<'/u
               {t('importVolunteersSuccessMessage', {
                 attendeeCount,
                 createdCount,
-                updatedCount,
                 undeletedCount,
                 cancelledCount
               })}

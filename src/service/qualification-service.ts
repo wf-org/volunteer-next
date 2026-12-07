@@ -5,6 +5,8 @@
  */
 
 import pool from '@/db';
+import { logActivity } from '@/service/activity-service';
+import { diffRecords } from '@/utils/record-diff';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
 
@@ -15,6 +17,40 @@ const rowToQualification = (row: any): QualificationInfo => ({
   name: row.name,
   errorMessage: row.errorMessage
 });
+
+/** Logs a change to a qualification, with its name as it is now */
+const logQualification = (
+  type: ActivityType,
+  qualification: Pick<QualificationInfo, 'id' | 'name' | 'eventId' | 'teamId'>,
+  client: PoolClient | undefined,
+  extra: { userId?: UserId; details?: Record<string, unknown> } = {}
+) =>
+  logActivity(
+    {
+      type,
+      eventId: qualification.eventId,
+      teamId: qualification.teamId ?? undefined,
+      userId: extra.userId,
+      details: {
+        qualificationId: qualification.id,
+        qualificationName: qualification.name,
+        ...extra.details
+      }
+    },
+    client
+  );
+
+/** Reads a qualification for logging, before it changes or goes */
+const getQualificationForLog = async (
+  db: PoolClient | typeof pool,
+  qualificationId: QualificationId
+): Promise<QualificationInfo | undefined> => {
+  const { rows } = await db.query(
+    `SELECT id, "eventId", "teamId", name, "errorMessage" FROM qualification WHERE id = $1`,
+    [qualificationId]
+  );
+  return rows[0] ? rowToQualification(rows[0]) : undefined;
+};
 
 /**
  * Fetches a list of qualifications associated with a specific event.
@@ -179,7 +215,9 @@ export const createQualification = async (
     `,
     [qual.eventId, qual.teamId, qual.name, qual.errorMessage]
   );
-  return rowToQualification(res.rows[0]);
+  const created = rowToQualification(res.rows[0]);
+  await logQualification('qualification.created', created, client);
+  return created;
 };
 
 /**
@@ -194,6 +232,7 @@ export const updateQualification = async (
 ): Promise<QualificationInfo> => {
   console.info(`Updating qualification ${qualification.id} with data:`, qualification);
   const db = client || pool;
+  const previous = await getQualificationForLog(db, qualification.id);
   const res = await db.query(
     `
       UPDATE qualification
@@ -218,7 +257,28 @@ export const updateQualification = async (
       qualification.id
     ]
   );
-  return rowToQualification(res.rows[0]);
+  const updated = rowToQualification(res.rows[0]);
+  if (previous) {
+    // Teams by name, so the entry still reads correctly after a team is renamed or deleted
+    const teamIds = [previous.teamId, updated.teamId].filter((id): id is TeamId => Boolean(id));
+    const teamNames = new Map<string, string>(
+      teamIds.length > 0
+        ? (
+            await db.query(`SELECT id, name FROM team WHERE id = ANY($1::uuid[])`, [teamIds])
+          ).rows.map((row) => [row.id, row.name])
+        : []
+    );
+    const changes = diffRecords(previous, updated, {
+      name: 'value',
+      team: (q) => (q.teamId ? (teamNames.get(q.teamId) ?? q.teamId) : null),
+      errorMessage: 'changedOnly'
+    });
+    // A save that changed nothing isn't worth a log entry
+    if (changes.length > 0) {
+      await logQualification('qualification.updated', updated, client, { details: { changes } });
+    }
+  }
+  return updated;
 };
 
 /**
@@ -233,6 +293,18 @@ export const deleteQualification = async (
 ): Promise<void> => {
   console.info(`Deleting qualification with id ${qualificationId}`);
   const db = client || pool;
+  // Logged first, while its name and team can still be looked up. Deleting it also drops it
+  // from shifts' requirements and from users who held it, so record how many of each.
+  const qualification = await getQualificationForLog(db, qualificationId);
+  if (qualification) {
+    const { rows } = await db.query(
+      `SELECT
+         (SELECT count(*) FROM requirement WHERE "qualificationId" = $1)::int AS "shiftCount",
+         (SELECT count(*) FROM user_qualification WHERE "qualificationId" = $1)::int AS "holderCount"`,
+      [qualificationId]
+    );
+    await logQualification('qualification.deleted', qualification, client, { details: rows[0] });
+  }
   await db.query('DELETE FROM qualification WHERE id = $1', [qualificationId]);
 
   // Shift requirement removal handled by DELETE CASCADE
@@ -263,14 +335,24 @@ export const assignQualificationToUsers = async (
     })
     .join(', ');
   const params = userIds.flatMap((userId) => [userId, qualificationId]);
-  await db.query(
+  const result = await db.query(
     `
       INSERT INTO "user_qualification" ("userId", "qualificationId")
       VALUES ${placeholders}
       ON CONFLICT ("userId", "qualificationId") DO NOTHING
+      RETURNING "userId"
     `,
     params
   );
+  // Only users who didn't already hold it
+  if (result.rows.length > 0) {
+    const qualification = await getQualificationForLog(db, qualificationId);
+    if (qualification) {
+      for (const { userId } of result.rows) {
+        await logQualification('qualification.granted', qualification, client, { userId });
+      }
+    }
+  }
 };
 
 /**
@@ -287,11 +369,18 @@ export const removeQualificationFromUser = async (
 ): Promise<void> => {
   console.info(`Removing qualification ${qualificationId} from user ${userId}`);
   const db = client || pool;
-  await db.query(
+  const result = await db.query(
     `
       DELETE FROM "user_qualification"
       WHERE "userId" = $1 AND "qualificationId" = $2
+      RETURNING "userId"
     `,
     [userId, qualificationId]
   );
+  if (result.rows.length > 0) {
+    const qualification = await getQualificationForLog(db, qualificationId);
+    if (qualification) {
+      await logQualification('qualification.revoked', qualification, client, { userId });
+    }
+  }
 };

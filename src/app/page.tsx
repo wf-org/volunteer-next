@@ -214,7 +214,7 @@ export default async function DashboardPage() {
               <Heading as="h3" size="6" weight="bold" align="center">
                 {t('headingRightSide')}
               </Heading>
-              <Text>{t('descriptionRightSide')}</Text>
+              <Text>{t('descriptionRightSide', { required: requiredVolunteerHours })}</Text>
               <Heading as="h3" size="6" weight="bold" align="center">
                 {t('tips')}
               </Heading>

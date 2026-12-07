@@ -26,7 +26,9 @@ export async function renderTemplate<T extends TemplateName>(
   // dynamically import renderToStaticMarkup because NextJS gets angry otherwise (https://github.com/vercel/next.js/issues/43810#issuecomment-1341136525)
   const renderToStaticMarkup = (await import('react-dom/server')).renderToStaticMarkup;
   const { body, subject } = await import(`@/email/template/${template}`);
-  return { body: renderToStaticMarkup(await body(props)), subject: await subject(props) };
+  // React adds <link rel="preload"> for images, which means nothing in an email
+  const html = renderToStaticMarkup(await body(props)).replace(/<link rel="preload"[^>]*\/>/g, '');
+  return { body: html, subject: await subject(props) };
 }
 
 export async function sendEmailWithTemplate<T extends TemplateName>(options: {

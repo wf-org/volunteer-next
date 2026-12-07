@@ -37,11 +37,31 @@ declare global {
     | 'shift.deleted'
     | 'role.added'
     | 'role.removed'
+    | 'event.created'
+    | 'event.updated'
+    | 'event.deleted'
+    | 'event.archived'
+    | 'event.unarchived'
+    | 'team.created'
+    | 'team.updated'
+    | 'team.deleted'
+    | 'qualification.created'
+    | 'qualification.updated'
+    | 'qualification.deleted'
+    | 'qualification.granted'
+    | 'qualification.revoked'
     | 'email.dropped';
   /** Emails from the email queue, shown alongside the activity log */
   type EmailLogType = 'email.sent' | 'email.failed' | 'email.pending';
   type LogEntryType = ActivityType | EmailLogType;
-  type ActivityCategory = 'signup' | 'shift' | 'role' | 'email';
+  type ActivityCategory =
+    | 'signup'
+    | 'shift'
+    | 'role'
+    | 'event'
+    | 'team'
+    | 'qualification'
+    | 'email';
 
   interface LogFilters {
     category?: ActivityCategory;

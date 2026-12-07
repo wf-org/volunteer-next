@@ -5,6 +5,8 @@
  */
 
 import pool from '@/db';
+import { logActivity } from '@/service/activity-service';
+import { diffRecords, EVENT_FIELDS } from '@/utils/record-diff';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
 
@@ -192,6 +194,10 @@ export const createEvent = async (
     ]
   );
   const newEvent = rowToEvent(result.rows[0]);
+  await logActivity(
+    { type: 'event.created', eventId: newEvent.id, details: { eventName: newEvent.name } },
+    client
+  );
   console.info('Created new event:', newEvent);
   return newEvent;
 };
@@ -204,6 +210,9 @@ export const createEvent = async (
  */
 export const updateEvent = async (event: EventInfo, client?: PoolClient): Promise<EventInfo> => {
   const db = client || pool;
+  // The event as it was, for the activity log's list of changes
+  const previousResult = await db.query('SELECT * FROM event WHERE id = $1', [event.id]);
+  const previous = previousResult.rows[0] ? rowToEvent(previousResult.rows[0]) : undefined;
   const result = await db.query(
     `UPDATE event 
     SET 
@@ -242,6 +251,18 @@ export const updateEvent = async (event: EventInfo, client?: PoolClient): Promis
     ]
   );
   const updatedEvent = rowToEvent(result.rows[0]);
+  const changes = previous ? diffRecords(previous, updatedEvent, EVENT_FIELDS) : [];
+  // A save that changed nothing isn't worth a log entry
+  if (!previous || changes.length > 0) {
+    await logActivity(
+      {
+        type: 'event.updated',
+        eventId: updatedEvent.id,
+        details: { eventName: updatedEvent.name, changes }
+      },
+      client
+    );
+  }
   console.info('Updated event:', updatedEvent);
   return updatedEvent;
 };
@@ -253,6 +274,14 @@ export const updateEvent = async (event: EventInfo, client?: PoolClient): Promis
  */
 export const deleteEvent = async (eventId: EventId, client?: PoolClient): Promise<void> => {
   const db = client || pool;
+  // Logged first, with the name, which the log can't look up once the event is gone
+  const { rows } = await db.query('SELECT name FROM event WHERE id = $1', [eventId]);
+  if (rows[0]) {
+    await logActivity(
+      { type: 'event.deleted', eventId, details: { eventName: rows[0].name } },
+      client
+    );
+  }
   await db.query('DELETE FROM event WHERE id = $1', [eventId]);
   console.info('Deleted event with id:', eventId);
 };
@@ -276,6 +305,15 @@ export const archiveEvent = async (
     await db.query('UPDATE event SET "archivedAt" = NULL WHERE id = $1', [eventId]);
     console.info('Unarchived event with id:', eventId);
   }
+  const { rows } = await db.query('SELECT name FROM event WHERE id = $1', [eventId]);
+  await logActivity(
+    {
+      type: archived ? 'event.archived' : 'event.unarchived',
+      eventId,
+      details: { eventName: rows[0]?.name }
+    },
+    client
+  );
 };
 
 /**

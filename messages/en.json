@@ -13,7 +13,7 @@
     "yourTeams": "Your teams",
     "upcomingShifts": "Upcoming Shifts",
     "headingRightSide": "Why Volunteer?",
-    "descriptionRightSide": "WildFire’s success and sustainability depends directly on your participation through volunteering. We ask that you sign up for at least 5 hours of shifts when you purchase your ticket. Our volunteer shifts are super fun, and great way to meet some awesome folks. They allow us to keep ticket prices as low as possible. Only ticket holders can signup for shifts. There are plenty of ways to volunteer that aren’t listed here as well – teaching workshops, participating in the Showcase, Organizing, and more! For information about other volunteer opportunities that may not be listed, please contact info@wildfireretreat.org",
+    "descriptionRightSide": "WildFire’s success and sustainability depends directly on your participation through volunteering. We ask that you sign up for at least {required} hours of shifts when you purchase your ticket. Our volunteer shifts are super fun, and great way to meet some awesome folks. They allow us to keep ticket prices as low as possible. Only ticket holders can signup for shifts. There are plenty of ways to volunteer that aren’t listed here as well – teaching workshops, participating in the Showcase, Organizing, and more! For information about other volunteer opportunities that may not be listed, please contact info@wildfireretreat.org",
     "tips": "Tips for a Smooth Shift",
     "tipsDescription": "Make sure to check in before your shift! Plan to arrive 5-10 minutes early, and meet the Organizer(s).",
     "exploreTeams": "Explore teams",
@@ -206,7 +206,7 @@
     "importVolunteersPending": "Importing…",
     "importVolunteersProcessingHint": "This can take a minute for large events.",
     "importVolunteersSuccessTitle": "Import complete",
-    "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {updatedCount} updated, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
+    "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
     "importVolunteersFailureTitle": "Import failed",
     "importVolunteersFailureMessage": "Couldn’t import volunteers from Pretix. Check the server logs and try again."
   },
@@ -215,7 +215,7 @@
     "errors": {
       "userNameRequired": "User name is required",
       "userEmailRequired": "User email is required",
-      "eventIdRequiredForOrganiser": "Event ID is required for organiser role",
+      "eventIdRequiredForOrganiser": "Event ID is required for organizer role",
       "eventIdRequiredForTeamLead": "Event ID is required for team-lead role",
       "teamIdRequiredForTeamLead": "Team ID is required for team-lead role"
     }
@@ -242,7 +242,7 @@
   },
   "NoEventsPage": {
     "title": "No events",
-    "description": "There are currently no events available. Please check back later or contact your event organiser for more information."
+    "description": "There are currently no events available. Please check back later or contact your event organizer for more information."
   },
   "ResetPasswordEmail": {
     "subject": "Reset your password",
@@ -250,10 +250,14 @@
   },
   "ShiftEmail": {
     "subject": "Your {eventName} shifts",
+    "heading": "Your shifts",
     "greeting": "Hello there, {name}!",
     "thanks": "Thanks for signing up to volunteer with {eventName} - we are excited to see you, and definitely can't make all the magic happen without your help.",
     "yourShifts": "Here are the shifts you have signed up for:",
-    "closing": "Thanks again and can’t wait to see you at {eventName}!"
+    "closing": "Thanks again and can’t wait to see you at {eventName}!",
+    "viewShifts": "You can view or change your shifts at <link></link>.",
+    "signOff": "Best regards,",
+    "signature": "Your {eventName} Event Team!"
   },
   "NotifyEmail": {
     "yourShifts": "Here are the shifts you have signed up for:"
@@ -280,7 +284,7 @@
     "startDateDescription": "When the event begins.",
     "endDate": "End Date",
     "endDateDescription": "When the event ends.",
-    "eventOrganiser": "Event Organiser",
+    "eventOrganiser": "Event Organizer",
     "eventOrganiserDescription": "The main point of contact for the event. This person will have admin access to the event and all its teams.",
     "eventLogo": "Event Logo",
     "eventLogoDescription": "Select an image to upload. Supported file types are SVG, PNG, JPG, and WEBP.",
@@ -314,7 +318,7 @@
     "roleFilterLabel": "Filter by role",
     "allRoles": "All roles",
     "admin": "Admin",
-    "organiser": "Organiser",
+    "organiser": "Organizer",
     "teamLead": "Team Lead",
     "eventHoursFilterLabel": "Filter by event hours",
     "eventHoursPlaceholder": "Min. hours volunteered",
@@ -341,7 +345,7 @@
     "clear": "Clear"
   },
   "UserForm": {
-    "userName": "User Name",
+    "userName": "Attendee Name",
     "displayName": "Display Name",
     "userEmail": "User Email",
     "createButton": "Create User",
@@ -349,7 +353,7 @@
     "roles": "Roles",
     "admin": "Admin",
     "teamLead": "Team Lead",
-    "eventOrganiser": "Event Organiser",
+    "eventOrganiser": "Event Organizer",
     "roleType": "Type",
     "eventName": "Event Name",
     "teamName": "Team Name",
@@ -357,9 +361,9 @@
     "noRoles": "No roles assigned",
     "cancelButton": "Cancel",
     "duplicateAdminRole": "This user already has an admin role",
-    "duplicateOrganiserRole": "This user already has an organiser role for this event",
+    "duplicateOrganiserRole": "This user already has an organizer role for this event",
     "duplicateTeamLeadRole": "This user already has a team lead role for this event and team",
-    "eventRequired": "Event is required for organiser role",
+    "eventRequired": "Event is required for organizer role",
     "eventAndTeamRequired": "Event and team are required for team lead role",
     "cannotRemoveOwnAdminRole": "You cannot remove your own admin role",
     "addRole": "Add Role"
@@ -473,7 +477,7 @@
     "edit": "Edit Qualification"
   },
   "QualificationList": {
-    "none": "No qualifications yet. To gain qualifications, reach out to your event organiser or team lead."
+    "none": "No qualifications yet. To gain qualifications, reach out to your event organizer or team lead."
   },
   "QualificationDetails": {
     "delete": "Delete Qualification",
@@ -515,7 +519,7 @@
   },
   "RoleBadge": {
     "admin": "Admin",
-    "organiser": "Organiser",
+    "organiser": "Organizer",
     "team-lead": "Team Lead"
   },
   "DeleteButton": {
@@ -564,6 +568,9 @@
     "signup": "Signups",
     "shift": "Shifts",
     "role": "Roles",
+    "eventCategory": "Events",
+    "team": "Teams",
+    "qualification": "Qualifications",
     "email": "Emails",
     "event": "Event",
     "allEvents": "All events",
@@ -577,6 +584,9 @@
       "signup": "Signup",
       "shift": "Shift",
       "role": "Role",
+      "event": "Event",
+      "team": "Team",
+      "qualification": "Qualification",
       "email": "Email"
     },
     "system": "The system",
@@ -585,9 +595,11 @@
     "unknownTeam": "a team",
     "unknownRole": "a role",
     "unknownRecipient": "an unknown recipient",
+    "unknownEvent": "an event",
+    "unknownQualification": "a qualification",
     "shiftWithTeam": "{shift} ({team})",
     "roleAdmin": "admin",
-    "roleOrganiser": "organiser",
+    "roleOrganiser": "organizer",
     "roleTeamLead": "team lead of {team}",
     "volunteerAddedSelf": "{user} signed up for {shift}",
     "volunteerAddedOther": "{actor} signed {user} up for {shift}",
@@ -598,9 +610,56 @@
     "shiftCreated": "{actor} created {shift}",
     "shiftUpdated": "{actor} edited {shift}",
     "shiftRenamed": "{actor} edited {shift} (renamed from {previous})",
+    "change": {
+      "title": "Title {from} → {to}",
+      "description": "Description changed",
+      "eventDay": "Date {from} → {to}",
+      "startTime": "Start {from} → {to}",
+      "durationHours": "Duration {from}h → {to}h",
+      "minVolunteers": "Min volunteers {from} → {to}",
+      "maxVolunteers": "Max volunteers {from} → {to}",
+      "volunteerHours": "Volunteer hours {from} → {to}",
+      "default": "default",
+      "activated": "Now active",
+      "deactivated": "Now inactive",
+      "requires": "Now requires {names}",
+      "noLongerRequires": "No longer requires {names}",
+      "field": "{field} {from} → {to}",
+      "fieldChanged": "{field} changed",
+      "none": "none"
+    },
+    "field": {
+      "name": "Name",
+      "slug": "URL slug",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "timeFormat": "Time format",
+      "requiredVolunteerHours": "Required hours",
+      "logo": "Logo",
+      "logoDark": "Dark logo",
+      "favicon": "Favicon",
+      "description": "Description",
+      "contactAddress": "Contact address",
+      "team": "Team",
+      "errorMessage": "Missing-qualification message"
+    },
     "shiftDeleted": "{actor} deleted {shift}",
     "roleAdded": "{actor} made {user} {role}",
     "roleRemoved": "{actor} removed {user} as {role}",
+    "roleRemovedByEventSave": "{user} was removed as {role} when {actor} saved the event",
+    "eventCreated": "{actor} created the event {event}",
+    "eventUpdated": "{actor} edited the event {event}",
+    "eventDeleted": "{actor} deleted the event {event}",
+    "eventArchived": "{actor} archived the event {event}",
+    "eventUnarchived": "{actor} unarchived the event {event}",
+    "teamCreated": "{actor} created the team {team}",
+    "teamUpdated": "{actor} edited the team {team}",
+    "teamDeleted": "{actor} deleted the team {team}, with {shiftCount, plural, one {# shift} other {# shifts}} and {signupCount, plural, one {# signup} other {# signups}}",
+    "qualificationCreated": "{actor} created the qualification {qualification}",
+    "qualificationUpdated": "{actor} edited the qualification {qualification}",
+    "qualificationDeleted": "{actor} deleted the qualification {qualification}, required by {shiftCount, plural, one {# shift} other {# shifts}} and held by {holderCount, plural, one {# person} other {# people}}",
+    "qualificationGranted": "{actor} gave {user} the qualification {qualification}",
+    "qualificationRevoked": "{actor} removed the qualification {qualification} from {user}",
     "emailSent": "Email sent to {to}: {subject}",
     "emailPending": "Email waiting to send to {to}: {subject}",
     "emailScheduled": "Email to {to} scheduled for {time}: {subject}",

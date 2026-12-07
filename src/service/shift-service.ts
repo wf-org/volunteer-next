@@ -29,7 +29,8 @@
 
 import { logActivity } from '@/service/activity-service';
 import pool from '@/db';
-import { stringToTime } from '@/utils/datetime';
+import { eventDayToDate, stringToTime } from '@/utils/datetime';
+import { diffShifts, type ShiftChange } from '@/utils/shift-diff';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
 
@@ -230,6 +231,39 @@ const insertShiftRequirements = async (
   }
 };
 
+/**
+ * What changed in a shift, with days as dates and requirements as qualification names, so
+ * the log still reads correctly if the event moves or a qualification is renamed or deleted.
+ */
+const getShiftChangesForLog = async (
+  db: PoolClient | typeof pool,
+  previous: ShiftInfo,
+  next: ShiftInfo,
+  eventId: EventId | null | undefined
+): Promise<ShiftChange[]> => {
+  const eventStart = eventId
+    ? (await db.query(`SELECT "startDate" FROM event WHERE id = $1`, [eventId])).rows[0]?.startDate
+    : undefined;
+  const qualificationIds = [
+    ...new Set([...(previous.requirements ?? []), ...(next.requirements ?? [])])
+  ];
+  const names = new Map<string, string>(
+    qualificationIds.length > 0
+      ? (
+          await db.query(`SELECT id, name FROM qualification WHERE id = ANY($1::uuid[])`, [
+            qualificationIds
+          ])
+        ).rows.map((row) => [row.id, row.name])
+      : []
+  );
+  return diffShifts(previous, next, {
+    dayLabel: eventStart
+      ? (day) => eventDayToDate(new Date(eventStart), day).toISOString().slice(0, 10)
+      : undefined,
+    qualificationName: (id) => names.get(id) ?? id
+  });
+};
+
 const getEventIdForTeam = async (
   db: PoolClient | typeof pool,
   teamId: TeamId
@@ -370,15 +404,9 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
   }
 
   try {
-    const previousShiftResult = await db.query(
-      `
-      SELECT "teamId", "title"
-      FROM shift
-      WHERE id = $1
-      `,
-      [shift.id]
-    );
-    const previousShift = previousShiftResult.rows[0];
+    // The whole shift as it was, for the activity log's list of changes
+    const previousShiftResult = await db.query(`${SHIFT_QUERY} WHERE s.id = $1`, [shift.id]);
+    const previousShift: ShiftInfo | undefined = rowsToShifts(previousShiftResult.rows)[0];
 
     const result = await db.query(
       `
@@ -469,17 +497,16 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
       }
     }
 
-    await logActivity(
-      {
-        type: 'shift.updated',
-        shiftId: updatedShift.id,
-        details:
-          previousShift?.title && previousShift.title !== updatedShift.title
-            ? { previousTitle: previousShift.title }
-            : undefined
-      },
-      client
-    );
+    const changes = previousShift
+      ? await getShiftChangesForLog(db, previousShift, updatedShift, eventId)
+      : [];
+    // A save that changed nothing isn't worth a log entry
+    if (!previousShift || changes.length > 0) {
+      await logActivity(
+        { type: 'shift.updated', shiftId: updatedShift.id, details: { changes } },
+        client
+      );
+    }
 
     if (useTransaction) {
       await db.query('COMMIT');
