@@ -26,6 +26,8 @@ import { recordToShiftFilters } from '@/utils/shift-filters';
 import ShiftFilters from '@/ui/shift-filters';
 import ImportPretalxButton from '@/ui/import-pretalx-button';
 import { isPretalxConfigured } from '@/lib/pretalx';
+import { decodePretalxImportResult, PRETALX_IMPORT_COOKIE } from '@/lib/pretalx-import-result';
+import { cookies } from 'next/headers';
 
 const PAGE_KEY = 'EventShiftsPage';
 
@@ -51,22 +53,20 @@ export default async function EventShifts({ searchParams }: PageProps<`/shifts`>
     return Array.isArray(value) ? value[0] : value;
   };
   const pretalxImport = getParam('pretalxImport');
-  const pretalxCounts = Object.fromEntries(
-    [
-      'sessionCount',
-      'createdCount',
-      'updatedCount',
-      'assignedCount',
-      'unmatchedSpeakerCount',
-      'skippedCount',
-      'notInScheduleCount'
-    ].map((key) => [key, Number(getParam(key) ?? 0)])
-  );
+  // Details come from the cookie the import set, so a crafted link can't fake them
+  const pretalxResult =
+    pretalxImport === 'success'
+      ? decodePretalxImportResult((await cookies()).get(PRETALX_IMPORT_COOKIE)?.value)
+      : null;
+  const pretalxCounts = pretalxResult?.counts;
+  const pretalxOverlaps = pretalxResult?.overlaps ?? [];
+  const pretalxUnmatchedSpeakers = pretalxResult?.unmatchedSpeakers ?? [];
   const hasPretalxWarnings =
+    pretalxCounts !== undefined &&
     pretalxCounts.unmatchedSpeakerCount +
       pretalxCounts.skippedCount +
       pretalxCounts.notInScheduleCount >
-    0;
+      0;
   const user = await currentUser();
   const shifts = filterVisibleShifts(
     user,
@@ -134,7 +134,7 @@ export default async function EventShifts({ searchParams }: PageProps<`/shifts`>
       <Heading align="center" as="h1" size="6">
         {t('allShifts')}
       </Heading>
-      {pretalxImport === 'success' && (
+      {pretalxCounts && (
         <Card
           style={
             {
@@ -146,7 +146,82 @@ export default async function EventShifts({ searchParams }: PageProps<`/shifts`>
           <Flex direction="column" gap="1">
             <Text weight="bold">{t('importPretalxSuccessTitle')}</Text>
             <Text>{t('importPretalxSuccessMessage', pretalxCounts)}</Text>
-            {hasPretalxWarnings && <Text>{t('importPretalxWarnings', pretalxCounts)}</Text>}
+          </Flex>
+        </Card>
+      )}
+      {pretalxCounts && hasPretalxWarnings && (
+        <Card
+          role="alert"
+          style={
+            {
+              '--card-background-color': 'var(--amber-3)',
+              borderColor: 'var(--amber-8)'
+            } as React.CSSProperties
+          }
+        >
+          <Flex direction="column" gap="1">
+            <Text weight="bold">{t('importPretalxWarningsTitle')}</Text>
+            {pretalxCounts.unmatchedSpeakerCount > 0 && (
+              <>
+                <Text>
+                  {t('importPretalxUnmatchedSpeakers', {
+                    count: pretalxCounts.unmatchedSpeakerCount
+                  })}
+                </Text>
+                <ul style={{ margin: 0 }}>
+                  {pretalxUnmatchedSpeakers.map((speaker) => (
+                    <li key={speaker}>
+                      <Text size="2">{speaker}</Text>
+                    </li>
+                  ))}
+                </ul>
+                {pretalxCounts.unmatchedSpeakerCount > pretalxUnmatchedSpeakers.length && (
+                  <Text size="2">
+                    {t('importPretalxMoreLines', {
+                      count: pretalxCounts.unmatchedSpeakerCount - pretalxUnmatchedSpeakers.length
+                    })}
+                  </Text>
+                )}
+              </>
+            )}
+            {pretalxCounts.skippedCount > 0 && (
+              <Text>{t('importPretalxSkipped', { count: pretalxCounts.skippedCount })}</Text>
+            )}
+            {pretalxCounts.notInScheduleCount > 0 && (
+              <Text>
+                {t('importPretalxNotInSchedule', { count: pretalxCounts.notInScheduleCount })}
+              </Text>
+            )}
+          </Flex>
+        </Card>
+      )}
+      {pretalxCounts && pretalxCounts.overlapCount > 0 && (
+        <Card
+          role="alert"
+          style={
+            {
+              '--card-background-color': 'var(--amber-3)',
+              borderColor: 'var(--amber-8)'
+            } as React.CSSProperties
+          }
+        >
+          <Flex direction="column" gap="1">
+            <Text weight="bold">{t('importPretalxOverlapsTitle')}</Text>
+            <Text>{t.rich('importPretalxOverlaps', { ...pretalxCounts, br: () => <br /> })}</Text>
+            <ul style={{ margin: 0 }}>
+              {pretalxOverlaps.map((overlap) => (
+                <li key={overlap}>
+                  <Text size="2">{overlap}</Text>
+                </li>
+              ))}
+            </ul>
+            {pretalxCounts.overlapCount > pretalxOverlaps.length && (
+              <Text size="2">
+                {t('importPretalxMoreOverlaps', {
+                  count: pretalxCounts.overlapCount - pretalxOverlaps.length
+                })}
+              </Text>
+            )}
           </Flex>
         </Card>
       )}
