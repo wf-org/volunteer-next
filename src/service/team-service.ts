@@ -5,6 +5,8 @@
  */
 
 import pool from '@/db';
+import { logActivity } from '@/service/activity-service';
+import { diffRecords, TEAM_FIELDS } from '@/utils/record-diff';
 import { PoolClient } from 'pg';
 import { cache } from 'react';
 
@@ -228,7 +230,9 @@ export const createTeam = async (
     RETURNING id, "eventId", slug, name, description, "contactAddress"`,
     [team.eventId, team.slug, team.name, team.description, team.contactAddress]
   );
-  return rowToTeam(result.rows[0]);
+  const created = rowToTeam(result.rows[0]);
+  await logActivity({ type: 'team.created', eventId: created.eventId, teamId: created.id }, client);
+  return created;
 };
 
 /**
@@ -239,6 +243,12 @@ export const createTeam = async (
  */
 export const updateTeam = async (team: TeamInfo, client?: PoolClient): Promise<TeamInfo> => {
   const db = client || pool;
+  // The team as it was, for the activity log's list of changes
+  const previousResult = await db.query(
+    `SELECT id, "eventId", slug, name, description, "contactAddress" FROM team WHERE id = $1`,
+    [team.id]
+  );
+  const previous = previousResult.rows[0] ? rowToTeam(previousResult.rows[0]) : undefined;
   const result = await db.query(
     `
     UPDATE team
@@ -253,7 +263,16 @@ export const updateTeam = async (team: TeamInfo, client?: PoolClient): Promise<T
     `,
     [team.eventId, team.slug, team.name, team.description, team.contactAddress, team.id]
   );
-  return rowToTeam(result.rows[0]);
+  const updated = rowToTeam(result.rows[0]);
+  const changes = previous ? diffRecords(previous, updated, TEAM_FIELDS) : [];
+  // A save that changed nothing isn't worth a log entry
+  if (!previous || changes.length > 0) {
+    await logActivity(
+      { type: 'team.updated', eventId: updated.eventId, teamId: updated.id, details: { changes } },
+      client
+    );
+  }
+  return updated;
 };
 
 /**
@@ -262,5 +281,23 @@ export const updateTeam = async (team: TeamInfo, client?: PoolClient): Promise<T
  * @returns A promise that resolves when the team is deleted
  */
 export const deleteTeam = async (id: TeamId): Promise<void> => {
+  // Logged first, while the team's name can still be looked up. Its shifts, team-lead
+  // roles and team qualifications go with it (ON DELETE CASCADE), so record how many.
+  const { rows } = await pool.query(
+    `SELECT t."eventId",
+       (SELECT count(*) FROM shift WHERE "teamId" = t.id)::int AS "shiftCount",
+       (SELECT count(*) FROM shift_volunteer sv JOIN shift s ON s.id = sv.shift_id
+         WHERE s."teamId" = t.id)::int AS "signupCount"
+     FROM team t WHERE t.id = $1`,
+    [id]
+  );
+  if (rows[0]) {
+    await logActivity({
+      type: 'team.deleted',
+      eventId: rows[0].eventId,
+      teamId: id,
+      details: { shiftCount: rows[0].shiftCount, signupCount: rows[0].signupCount }
+    });
+  }
   await pool.query('DELETE FROM team WHERE id = $1', [id]);
 };

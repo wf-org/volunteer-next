@@ -53,7 +53,7 @@ export default async function UpdateEvent({ params }: PageProps<`/update-event/[
     await inTransaction(async (client) => {
       await updateEvent(newEvent, client);
       if (toRemove.length > 0) {
-        await removeRoleFromUsers(roleToAdd, toRemove, client);
+        await removeRoleFromUsers(roleToAdd, toRemove, client, 'event.updated');
       }
       if (shouldAdd) {
         await addRoleToUsers(roleToAdd, [organiser], client);

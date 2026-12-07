@@ -80,7 +80,16 @@ export const logActivity = async (
 const CATEGORY_TYPES: Record<Exclude<ActivityCategory, 'email'>, ActivityType[]> = {
   signup: ['shift.volunteer_added', 'shift.volunteer_removed'],
   shift: ['shift.created', 'shift.updated', 'shift.deleted'],
-  role: ['role.added', 'role.removed']
+  role: ['role.added', 'role.removed'],
+  event: ['event.created', 'event.updated', 'event.deleted', 'event.archived', 'event.unarchived'],
+  team: ['team.created', 'team.updated', 'team.deleted'],
+  qualification: [
+    'qualification.created',
+    'qualification.updated',
+    'qualification.deleted',
+    'qualification.granted',
+    'qualification.revoked'
+  ]
 };
 
 export const LOG_PAGE_SIZE = 50;
@@ -123,6 +132,7 @@ export const getLogEntries = async (
       actor.name ILIKE ${like} OR actor.email ILIKE ${like} OR
       u.name ILIKE ${like} OR u."chosenName" ILIKE ${like} OR u.email ILIKE ${like} OR
       l."details"->>'shiftTitle' ILIKE ${like} OR l."details"->>'teamName' ILIKE ${like} OR
+      l."details"->>'eventName' ILIKE ${like} OR l."details"->>'qualificationName' ILIKE ${like} OR
       l."emailTo" ILIKE ${like} OR l."emailSubject" ILIKE ${like}
     )`);
   }

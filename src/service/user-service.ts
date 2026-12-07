@@ -512,7 +512,8 @@ const logRoleChange = (
   role: UserRole,
   userId: UserId,
   client?: PoolClient,
-  actorId?: UserId | null
+  actorId?: UserId | null,
+  via?: ActivityType
 ) =>
   logActivity(
     {
@@ -521,7 +522,7 @@ const logRoleChange = (
       userId,
       eventId: role.type === 'admin' ? undefined : role.eventId,
       teamId: role.type === 'team-lead' ? role.teamId : undefined,
-      details: { role }
+      details: via ? { role, via } : { role }
     },
     client
   );
@@ -535,7 +536,9 @@ const logRoleChange = (
 export const removeRoleFromUsers = async (
   role: UserRole,
   users: UserId[],
-  client?: PoolClient
+  client?: PoolClient,
+  /** What caused the removal, when it's a side effect (e.g. 'event.updated') */
+  via?: ActivityType
 ): Promise<void> => {
   const db = client || pool;
   const queryParams: any[] = [role.type, users];
@@ -552,7 +555,7 @@ export const removeRoleFromUsers = async (
 
   const result = await db.query(query + ' RETURNING "userId"', queryParams);
   for (const { userId } of result.rows) {
-    await logRoleChange('role.removed', role, userId, client);
+    await logRoleChange('role.removed', role, userId, client, undefined, via);
   }
 };
 

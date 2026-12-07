@@ -85,6 +85,9 @@ export default function LogFilters({ events }: Props) {
               <Select.Item value="signup">{t('signup')}</Select.Item>
               <Select.Item value="shift">{t('shift')}</Select.Item>
               <Select.Item value="role">{t('role')}</Select.Item>
+              <Select.Item value="event">{t('eventCategory')}</Select.Item>
+              <Select.Item value="team">{t('team')}</Select.Item>
+              <Select.Item value="qualification">{t('qualification')}</Select.Item>
               <Select.Item value="email">{t('email')}</Select.Item>
             </Select.Content>
           </Select.Root>
