@@ -7,12 +7,15 @@
 import { inTransaction } from '@/db';
 import { getOrders, getOrganiser, getOrganisers } from '@/service/pretix-service';
 import {
+  addEmailTickets,
   addTickets,
+  clearTicketsForOrders,
   getLastSuccessfulSync,
+  normaliseTicketEmail,
   removeShiftsForLostTickets,
-  removeTickets,
   saveTicketSyncHistory
 } from '@/service/ticketing-service';
+import { ticketToString } from '@/utils/ticket';
 import { isTicketingEnabled } from './environment';
 import { type PoolClient } from 'pg';
 
@@ -75,7 +78,10 @@ export const syncTickets = async () => {
 };
 
 /**
- * Updates the ticketing tables from the provided Order information
+ * Updates the ticketing tables from the provided Order information. Each order's tickets are
+ * replaced with its current paid positions, so tickets from canceled orders or positions, and
+ * from positions given to someone else, are removed. A position belongs to its Pretix attendee
+ * email, or to the order's Pretix customer account when it has no attendee email.
  * @param orders Order+Organiser pairs to generate tickets from
  * @param client Optional PoolClient for transaction support
  */
@@ -87,34 +93,43 @@ export const syncTicketsForOrders = async (
     return;
   }
   const authProvider = process.env.OAUTH_PROVIDER_ID!;
-  const paidTickets: [AccountId, OrderedTicket][] = [];
-  const canceledTickets: [AccountId, OrderedTicket][] = [];
+  const orderRefs: string[] = [];
+  const accountTickets: [AccountId, OrderedTicket][] = [];
+  const emailTickets: [string, OrderedTicket][] = [];
   for (const { order, organiser } of orders) {
-    const status = order.status === 'p' ? 'paid' : order.status === 'c' ? 'canceled' : undefined;
-    if (!order.customer || !status) {
+    const orderRef = `${organiser}/${order.event}/${order.code}`;
+    orderRefs.push(orderRef);
+    if (order.status !== 'p') {
       continue;
     }
     for (const position of order.positions) {
+      if (position.canceled) {
+        continue;
+      }
       const ticket: OrderedTicket = {
         provider: 'pretix',
         organiser,
         event: order.event,
         id: position.item,
-        orderRef: `${organiser}/${order.event}/${order.code}`
+        orderRef
       };
-      const positionStatus = status === 'canceled' || position.canceled ? 'canceled' : 'paid';
-      (positionStatus === 'canceled' ? canceledTickets : paidTickets).push([
-        order.customer,
-        ticket
-      ]);
+      const email = normaliseTicketEmail(position.attendee_email);
+      if (email) {
+        emailTickets.push([email, ticket]);
+      } else if (order.customer) {
+        accountTickets.push([order.customer, ticket]);
+      }
     }
   }
 
   const databaseActions = async (client: PoolClient) => {
-    await removeTickets(canceledTickets, client);
-    await addTickets(paidTickets, client);
-    if (canceledTickets.length > 0) {
-      await removeShiftsForLostTickets(canceledTickets, authProvider, client);
+    const previous = await clearTicketsForOrders(orderRefs, client);
+    await addTickets(accountTickets, client);
+    await addEmailTickets(emailTickets, client);
+    const lostAccountTickets = notIn(previous.accounts, accountTickets);
+    const lostEmailTickets = notIn(previous.emails, emailTickets);
+    if (lostAccountTickets.length > 0 || lostEmailTickets.length > 0) {
+      await removeShiftsForLostTickets(lostAccountTickets, authProvider, client, lostEmailTickets);
     }
   };
 
@@ -123,4 +138,15 @@ export const syncTicketsForOrders = async (
   }
 
   return inTransaction(databaseActions);
+};
+
+/** Holder+Ticket pairs from the first list that the second list does not contain */
+const notIn = <T extends string>(
+  pairs: [T, OrderedTicket][],
+  remaining: [T, OrderedTicket][]
+): [T, OrderedTicket][] => {
+  const key = ([holder, ticket]: [T, OrderedTicket]) =>
+    `${holder}|${ticketToString(ticket)}|${ticket.orderRef}`;
+  const kept = new Set(remaining.map(key));
+  return pairs.filter((pair) => !kept.has(key(pair)));
 };

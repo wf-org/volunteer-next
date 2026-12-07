@@ -44,6 +44,7 @@ interface PretixEvent {
 interface PretixOrderPosition {
   canceled: boolean;
   item: number;
+  attendee_email?: string | null;
 }
 
 interface PretixOrder {

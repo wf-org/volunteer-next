@@ -1,5 +1,5 @@
 /**
- * Pretix ticket access checks for event-level authorisation.
+ * Reads an event's paid attendees from Pretix, for importing volunteers.
  */
 
 type PretixConfig = {
@@ -40,14 +40,6 @@ const normaliseEmail = (email: string | undefined | null): string | null => {
   }
   const normalised = email.trim().toLowerCase();
   return normalised.length > 0 ? normalised : null;
-};
-
-const isTruthy = (value: string | undefined, defaultValue = false): boolean => {
-  const cleaned = cleanEnvValue(value);
-  if (cleaned === undefined || cleaned.length === 0) {
-    return defaultValue;
-  }
-  return cleaned.toLowerCase() === 'true';
 };
 
 const parseOrganizerFromDiscoveryUrl = (discoveryUrl: string | undefined): string | null => {
@@ -97,24 +89,16 @@ const getPretixConfig = (): PretixConfig | null => {
 };
 
 /**
- * Paid orders for an event. `search` matches attendee emails as well as the purchaser's
- * (substring, case-insensitive), so callers must still compare emails exactly.
+ * Paid orders for an event.
  * https://docs.pretix.eu/dev/api/resources/orders.html
  */
-const buildEventOrdersUrl = (
-  config: PretixConfig,
-  eventSlug: UrlSlug,
-  options: { next?: string; search?: string } = {}
-): URL => {
-  if (options.next) {
-    return new URL(options.next);
+const buildEventOrdersUrl = (config: PretixConfig, eventSlug: UrlSlug, next?: string): URL => {
+  if (next) {
+    return new URL(next);
   }
   const endpoint = `${config.apiBaseUrl}/api/v1/organizers/${encodeURIComponent(config.organizer)}/events/${encodeURIComponent(eventSlug)}/orders/`;
   const url = new URL(endpoint);
   url.searchParams.set('status', 'p');
-  if (options.search) {
-    url.searchParams.set('search', options.search);
-  }
   return url;
 };
 
@@ -125,14 +109,13 @@ const MAX_PAGES = 200;
  */
 const fetchPaidOrders = async (
   config: PretixConfig,
-  eventSlug: UrlSlug,
-  search?: string
+  eventSlug: UrlSlug
 ): Promise<PretixOrder[]> => {
   const orders: PretixOrder[] = [];
   let nextUrl: string | undefined;
   let pageCount = 0;
   do {
-    const url = buildEventOrdersUrl(config, eventSlug, { next: nextUrl, search });
+    const url = buildEventOrdersUrl(config, eventSlug, nextUrl);
     const response = await fetch(url, {
       method: 'GET',
       headers: {
@@ -214,49 +197,6 @@ const toOrderAttendees = (order: PretixOrder, requiredItemIds: Set<number>): Pre
     .filter((attendee): attendee is PretixAttendee => attendee !== null);
 
   return attendees;
-};
-
-/**
- * Returns true when ticket checks are enabled and should be enforced.
- */
-export const isPretixTicketCheckEnabled = (): boolean => {
-  return isTruthy(process.env.PRETIX_REQUIRE_VALID_TICKET, true);
-};
-
-/**
- * Checks if a user has at least one paid order for the event in Pretix.
- */
-export const hasValidPretixTicketForEvent = async (
-  email: string,
-  eventSlug: UrlSlug
-): Promise<boolean> => {
-  const ticketCheckEnabled = isPretixTicketCheckEnabled();
-
-  if (!ticketCheckEnabled) {
-    return true;
-  }
-
-  const config = getPretixConfig();
-  const requiredItemIds = getRequiredPretixItemIds();
-  if (!config) {
-    console.warn('[pretix-ticket] Ticket checks enabled but Pretix config is incomplete');
-    return false;
-  }
-
-  const targetEmail = normaliseEmail(email);
-  if (!targetEmail) {
-    return false;
-  }
-
-  try {
-    const orders = await fetchPaidOrders(config, eventSlug, targetEmail);
-    return orders.some((order) =>
-      toOrderAttendees(order, requiredItemIds).some((attendee) => attendee.email === targetEmail)
-    );
-  } catch (error) {
-    console.warn('[pretix-ticket] Pretix ticket check failed for event %s', eventSlug, error);
-    return false;
-  }
 };
 
 /**

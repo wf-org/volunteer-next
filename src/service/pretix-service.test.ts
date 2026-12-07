@@ -12,7 +12,8 @@ const ORDER_FIELDS = [
   'event',
   'code',
   'positions.item',
-  'positions.canceled'
+  'positions.canceled',
+  'positions.attendee_email'
 ];
 
 const setEnv = (name: string, value: string | undefined) => {

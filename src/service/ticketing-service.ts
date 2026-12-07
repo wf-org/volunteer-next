@@ -91,16 +91,27 @@ export const removeTicketRequirementsFromEvent = async (
   );
 };
 
-const getAccountTicketParams = (accountTickets: [AccountId, OrderedTicket][]) => {
-  const accountIdsParam: AccountId[] = [];
+/** Splits Holder+Ticket pairs into parallel arrays, for unnest() */
+const getHolderTicketParams = (holderTickets: [string, OrderedTicket][]) => {
+  const holdersParam: string[] = [];
   const ticketsParam: TicketString[] = [];
   const orderRefsParam: string[] = [];
-  for (const [accountId, ticket] of accountTickets) {
-    accountIdsParam.push(accountId);
+  for (const [holder, ticket] of holderTickets) {
+    holdersParam.push(holder);
     ticketsParam.push(ticketToString(ticket));
     orderRefsParam.push(ticket.orderRef);
   }
-  return { accountIdsParam, ticketsParam, orderRefsParam };
+  return { holdersParam, ticketsParam, orderRefsParam };
+};
+
+/**
+ * Normalises an email for storing and matching tickets held by email
+ * @param email The email to normalise
+ * @returns The trimmed, lowercased email, or null if there is none
+ */
+export const normaliseTicketEmail = (email: string | null | undefined): string | null => {
+  const normalised = email?.trim().toLowerCase();
+  return normalised ? normalised : null;
 };
 
 /**
@@ -117,9 +128,9 @@ export const addTickets = async (
     return;
   }
   const db = client || pool;
-  const { accountIdsParam, ticketsParam, orderRefsParam } = getAccountTicketParams(accountTickets);
+  const { holdersParam, ticketsParam, orderRefsParam } = getHolderTicketParams(accountTickets);
 
-  if (accountIdsParam.length === 0) {
+  if (holdersParam.length === 0) {
     return;
   }
 
@@ -129,38 +140,76 @@ export const addTickets = async (
     SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
     ON CONFLICT DO NOTHING
     `,
-    [accountIdsParam, ticketsParam, orderRefsParam]
+    [holdersParam, ticketsParam, orderRefsParam]
   );
 };
 
 /**
- * Removes tickets from the database, by accountId
- * @param accountTickets list of Account+Ticket pairs to remove
+ * Saves tickets to the database, by attendee email
+ * @param emailTickets list of Email+Ticket pairs to add. Emails must be normalised.
  * @param client Optional PoolClient for transactions
  * @returns Promise<void>
  */
-export const removeTickets = async (
-  accountTickets: [AccountId, OrderedTicket][],
+export const addEmailTickets = async (
+  emailTickets: [string, OrderedTicket][],
   client?: PoolClient
 ) => {
   if (!isTicketingEnabled()) {
     return;
   }
   const db = client || pool;
-  const { accountIdsParam, ticketsParam, orderRefsParam } = getAccountTicketParams(accountTickets);
-  if (accountIdsParam.length === 0) {
+  const { holdersParam, ticketsParam, orderRefsParam } = getHolderTicketParams(emailTickets);
+
+  if (holdersParam.length === 0) {
     return;
   }
 
   await db.query(
     `
-    DELETE FROM account_ticket
-    WHERE ("accountId", "ticket", "orderRef") IN (
-      SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
-    )
+    INSERT INTO email_ticket ("email", "ticket", "orderRef")
+    SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
+    ON CONFLICT DO NOTHING
     `,
-    [accountIdsParam, ticketsParam, orderRefsParam]
+    [holdersParam, ticketsParam, orderRefsParam]
   );
+};
+
+/**
+ * Removes every ticket of the given orders, from both accounts and emails
+ * @param orderRefs The orders whose tickets to remove
+ * @param client Optional PoolClient for transactions
+ * @returns The Account+Ticket and Email+Ticket pairs that were removed
+ */
+export const clearTicketsForOrders = async (
+  orderRefs: string[],
+  client?: PoolClient
+): Promise<{ accounts: [AccountId, OrderedTicket][]; emails: [string, OrderedTicket][] }> => {
+  if (!isTicketingEnabled() || orderRefs.length === 0) {
+    return { accounts: [], emails: [] };
+  }
+  const db = client || pool;
+  const toPairs = (rows: { holder: string; ticket: TicketString; orderRef: string }[]) =>
+    rows.map<[string, OrderedTicket]>((row) => [
+      row.holder,
+      { ...ticketFromString(row.ticket), orderRef: row.orderRef }
+    ]);
+  const accounts = await db.query(
+    `
+    DELETE FROM account_ticket
+    WHERE "orderRef" = ANY($1::text[])
+    RETURNING "accountId" AS holder, "ticket", "orderRef"
+    `,
+    [orderRefs]
+  );
+  const emails = await db.query(
+    `
+    DELETE FROM email_ticket
+    WHERE "orderRef" = ANY($1::text[])
+    RETURNING "email" AS holder, "ticket", "orderRef"
+    `,
+    [orderRefs]
+  );
+  return { accounts: toPairs(accounts.rows), emails: toPairs(emails.rows) };
 };
 
 /**
@@ -239,9 +288,14 @@ export const getTicketsForUser = async (userId: UserId): Promise<Ticket[]> => {
   const res = await pool.query(
     `
     SELECT ticket, "orderRef"
-    FROM account_ticket 
+    FROM account_ticket
     JOIN account ON account_ticket."accountId" = account."accountId"
     WHERE account."userId" = $1
+    UNION
+    SELECT et.ticket, et."orderRef"
+    FROM email_ticket et
+    JOIN "user" u ON et.email = LOWER(TRIM(u.email))
+    WHERE u.id = $1
     `,
     [userId]
   );
@@ -249,10 +303,50 @@ export const getTicketsForUser = async (userId: UserId): Promise<Ticket[]> => {
 };
 
 /**
+ * The organiser that an event's default ticket requirement is scoped to, or null for any
+ */
+const defaultTicketOrganiser = (): TicketOrganiser | null =>
+  process.env.PRETIX_ORGANISER?.trim() || null;
+
+/**
+ * SQL condition: does the ticket meet the event's ticket requirements?
+ * An event with ticket requirements accepts only those tickets. An event with none accepts
+ * any ticket (any item) for the Pretix event with the same slug, from the organiser in the
+ * given parameter, or from any organiser when that parameter is null.
+ * @param ticket SQL expression for the TicketString
+ * @param event Alias of the event row
+ * @param organiserParam Placeholder of the organiser parameter, e.g. '$3'
+ */
+const ticketMeetsEventSql = (ticket: string, event: string, organiserParam: string) => `
+  CASE
+    WHEN EXISTS (SELECT 1 FROM ticket_requirement req WHERE req."eventId" = ${event}.id)
+      THEN EXISTS (
+        SELECT 1 FROM ticket_requirement req
+        WHERE req."eventId" = ${event}.id AND req.ticket = ${ticket}
+      )
+    ELSE split_part(${ticket}, '/', 3) = ${event}.slug
+      AND (${organiserParam}::text IS NULL OR split_part(${ticket}, '/', 2) = ${organiserParam}::text)
+  END`;
+
+/**
+ * SQL for every ticket each user holds, as ("userId", ticket): through their linked accounts,
+ * and by attendee email.
+ */
+const USER_TICKETS_SQL = `
+  SELECT acc."userId", atk.ticket
+  FROM account acc
+  JOIN account_ticket atk ON atk."accountId" = acc."accountId"
+  UNION ALL
+  SELECT u.id AS "userId", et.ticket
+  FROM "user" u
+  JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))`;
+
+/**
  * Returns whether or not a user has a ticket to an event
  * @param userId The UserId to check
  * @param eventId The EventId to check
- * @returns true if the user has a ticket to the event, or the event does not need tickets
+ * @returns true if the user holds a ticket that meets the event's requirements (any ticket for
+ * the Pretix event with the same slug, when the event has none), or ticketing is disabled
  */
 export const userHasTicket = cache(async (userId: UserId, eventId: EventId): Promise<boolean> => {
   if (!isTicketingEnabled()) {
@@ -260,52 +354,57 @@ export const userHasTicket = cache(async (userId: UserId, eventId: EventId): Pro
   }
   const res = await pool.query(
     `
-    SELECT (
-      NOT EXISTS (SELECT 1 FROM ticket_requirement WHERE "eventId" = $2)
-      OR EXISTS (
-        SELECT 1
-        FROM account acc
-        JOIN account_ticket atk ON atk."accountId" = acc."accountId"
-        JOIN ticket_requirement tr ON tr.ticket = atk.ticket
-        WHERE acc."userId" = $1 AND tr."eventId" = $2
-      )
+    WITH held AS (${USER_TICKETS_SQL})
+    SELECT EXISTS (
+      SELECT 1
+      FROM event e
+      JOIN held h ON h."userId" = $1
+      WHERE e.id = $2 AND ${ticketMeetsEventSql('h.ticket', 'e', '$3')}
     ) AS "hasTicket"
     `,
-    [userId, eventId]
+    [userId, eventId, defaultTicketOrganiser()]
   );
   return res.rows[0].hasTicket;
 });
 
 /**
- * Removes the shift signups of volunteers who have just lost a ticket that an event requires,
- * and no longer hold any other ticket that meets the event's requirements.
- * @param canceled Account+Ticket pairs that were just canceled
+ * Removes the shift signups of volunteers who have just lost a ticket that meets an event's
+ * requirements (see userHasTicket), and no longer hold any other ticket that does.
+ * @param canceled Account+Ticket pairs that were just lost
  * @param accountProvider The auth provider id that the accounts belong to (e.g. 'pretix')
  * @param client Optional PoolClient for transactions
+ * @param canceledByEmail Email+Ticket pairs that were just lost. Emails must be normalised.
  * @returns The signups that were removed, for logging or notifying the volunteers
  */
 export const removeShiftsForLostTickets = async (
   canceled: [AccountId, OrderedTicket][],
   accountProvider: string,
-  client?: PoolClient
+  client?: PoolClient,
+  canceledByEmail: [string, OrderedTicket][] = []
 ): Promise<{ userId: UserId; shiftId: ShiftId; eventId: EventId }[]> => {
-  if (!isTicketingEnabled() || canceled.length === 0) {
+  if (!isTicketingEnabled() || (canceled.length === 0 && canceledByEmail.length === 0)) {
     return [];
   }
   const db = client || pool;
-  const { accountIdsParam, ticketsParam } = getAccountTicketParams(canceled);
+  const accountParams = getHolderTicketParams(canceled);
+  const emailParams = getHolderTicketParams(canceledByEmail);
   const res = await db.query(
     `
     WITH canceled AS (
-      SELECT DISTINCT c."accountId", c.ticket
+      SELECT acc."userId", c.ticket
       FROM unnest($1::text[], $2::text[]) AS c("accountId", ticket)
+      JOIN account acc ON acc."accountId" = c."accountId" AND acc."providerId" = $3
+      UNION
+      SELECT u.id AS "userId", ce.ticket
+      FROM unnest($5::text[], $6::text[]) AS ce(email, ticket)
+      JOIN "user" u ON LOWER(TRIM(u.email)) = ce.email
     ),
     affected AS (
-      SELECT DISTINCT acc."userId", tr."eventId"
+      SELECT DISTINCT c."userId", e.id AS "eventId"
       FROM canceled c
-      JOIN account acc ON acc."accountId" = c."accountId" AND acc."providerId" = $3
-      JOIN ticket_requirement tr ON tr.ticket = c.ticket
-    )
+      JOIN event e ON ${ticketMeetsEventSql('c.ticket', 'e', '$4')}
+    ),
+    held AS (${USER_TICKETS_SQL})
     DELETE FROM shift_volunteer sv
     USING affected a, shift s, team t
     WHERE sv.user_id = a."userId"
@@ -314,14 +413,20 @@ export const removeShiftsForLostTickets = async (
       AND t."eventId" = a."eventId"
       AND NOT EXISTS (
         SELECT 1
-        FROM account acc2
-        JOIN account_ticket atk ON atk."accountId" = acc2."accountId"
-        JOIN ticket_requirement tr2 ON tr2.ticket = atk.ticket
-        WHERE acc2."userId" = a."userId" AND tr2."eventId" = a."eventId"
+        FROM event e2
+        JOIN held h ON h."userId" = a."userId"
+        WHERE e2.id = a."eventId" AND ${ticketMeetsEventSql('h.ticket', 'e2', '$4')}
       )
     RETURNING sv.user_id AS "userId", sv.shift_id AS "shiftId", a."eventId"
     `,
-    [accountIdsParam, ticketsParam, accountProvider]
+    [
+      accountParams.holdersParam,
+      accountParams.ticketsParam,
+      accountProvider,
+      defaultTicketOrganiser(),
+      emailParams.holdersParam,
+      emailParams.ticketsParam
+    ]
   );
   return res.rows;
 };

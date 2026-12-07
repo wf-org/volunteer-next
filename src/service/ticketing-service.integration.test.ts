@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Runs the SQL of removeShiftsForLostTickets against a real Postgres, because a mocked
+ * Runs the SQL of removeShiftsForLostTickets and userHasTicket against a real Postgres, because a mocked
  * pool can't tell whether the query does the right thing.
  *
  * Set TEST_DATABASE_URL to a connection string for a scratch database to run these.
@@ -12,30 +12,47 @@
  * closes, and every test runs in a transaction that is rolled back.
  */
 
+import pool from '@/db';
 import { Client } from 'pg';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { ticketToString } from '@/utils/ticket';
-import { removeShiftsForLostTickets } from './ticketing-service';
+import {
+  clearTicketsForOrders,
+  removeShiftsForLostTickets,
+  userHasTicket
+} from './ticketing-service';
 
-// ticketing-service imports the app's pool; these tests pass their own client instead
+// ticketing-service imports the app's pool; these tests send its queries to their own client
 jest.mock('@/db', () => ({ __esModule: true, default: { query: jest.fn() } }));
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const describeWithDb = TEST_DATABASE_URL ? describe : describe.skip;
 
-describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
+describeWithDb('ticket requirements (real Postgres)', () => {
   let client: Client;
   const originalProvider = process.env.TICKETING_PROVIDER;
   const originalAuthProvider = process.env.OAUTH_PROVIDER_ID;
+  const originalOrganiser = process.env.PRETIX_ORGANISER;
 
   beforeAll(async () => {
     process.env.TICKETING_PROVIDER = 'pretix';
     process.env.OAUTH_PROVIDER_ID = 'pretix-auth';
     client = new Client({ connectionString: TEST_DATABASE_URL, connectionTimeoutMillis: 3000 });
     await client.connect();
-    // Only the columns the query touches, with the same names and types as the real tables
+    (pool.query as jest.Mock).mockImplementation((...args: Parameters<Client['query']>) =>
+      client.query(...args)
+    );
+    // Only the columns the queries touch, with the same names and types as the real tables
     await client.query(`
+      CREATE TEMP TABLE event (id uuid PRIMARY KEY, slug text NOT NULL);
+      CREATE TEMP TABLE "user" (id text PRIMARY KEY, email text NOT NULL);
+      CREATE TEMP TABLE email_ticket (
+        email text NOT NULL,
+        ticket text NOT NULL,
+        "orderRef" text NOT NULL,
+        PRIMARY KEY (email, ticket, "orderRef")
+      );
       CREATE TEMP TABLE team (id uuid PRIMARY KEY, "eventId" uuid NOT NULL);
       CREATE TEMP TABLE shift (id uuid PRIMARY KEY, "teamId" uuid NOT NULL);
       CREATE TEMP TABLE shift_volunteer (
@@ -75,9 +92,15 @@ describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
     } else {
       process.env.OAUTH_PROVIDER_ID = originalAuthProvider;
     }
+    if (originalOrganiser === undefined) {
+      delete process.env.PRETIX_ORGANISER;
+    } else {
+      process.env.PRETIX_ORGANISER = originalOrganiser;
+    }
   });
 
   beforeEach(async () => {
+    delete process.env.PRETIX_ORGANISER;
     await client.query('BEGIN');
   });
 
@@ -89,8 +112,22 @@ describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
 
   const newId = () => randomUUID();
 
-  /** Adds a shift, on a team of its own, to the event. Returns the shift's id. */
+  /** Adds an event with the slug. Returns the event's id. */
+  const addEvent = async (slug: string) => {
+    const eventId = newId();
+    await client.query('INSERT INTO event (id, slug) VALUES ($1, $2)', [eventId, slug]);
+    return eventId;
+  };
+
+  /**
+   * Adds a shift, on a team of its own, to the event. Returns the shift's id.
+   * Creates the event if it doesn't exist, with a slug no ticket's event matches.
+   */
   const addShift = async (eventId: string) => {
+    await client.query('INSERT INTO event (id, slug) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [
+      eventId,
+      `unrelated-${eventId}`
+    ]);
     const teamId = newId();
     const shiftId = newId();
     await client.query('INSERT INTO team (id, "eventId") VALUES ($1, $2)', [teamId, eventId]);
@@ -117,18 +154,34 @@ describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
       [accountId, ticketToString(ticket), ticket.orderRef]
     );
 
+  const addUser = (userId: string, email: string) =>
+    client.query('INSERT INTO "user" (id, email) VALUES ($1, $2)', [userId, email]);
+
+  /** The attendee email holds the ticket. Emails are stored normalised. */
+  const holdTicketByEmail = (email: string, ticket: OrderedTicket) =>
+    client.query('INSERT INTO email_ticket (email, ticket, "orderRef") VALUES ($1, $2, $3)', [
+      email,
+      ticketToString(ticket),
+      ticket.orderRef
+    ]);
+
   const requireTicket = (eventId: string, ticket: OrderedTicket) =>
     client.query('INSERT INTO ticket_requirement ("eventId", ticket) VALUES ($1, $2)', [
       eventId,
       ticketToString(ticket)
     ]);
 
-  const makeTicket = (id: number, orderCode = 'O1'): OrderedTicket => ({
+  const makeTicket = (
+    id: number,
+    orderCode = 'O1',
+    event = 'festival-2026',
+    organiser = 'org-a'
+  ): OrderedTicket => ({
     provider: 'pretix',
-    organiser: 'org-a',
-    event: 'festival-2026',
+    organiser,
+    event,
     id,
-    orderRef: `org-a/festival-2026/${orderCode}`
+    orderRef: `${organiser}/${event}/${orderCode}`
   });
 
   /** The shift ids that the user is signed up for, in a stable order. */
@@ -144,8 +197,17 @@ describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
    * canceled tickets have been removed from account_ticket and the paid ones added, which
    * is why the tests set up the account_ticket rows as they are *after* the sync.
    */
-  const run = (canceled: [AccountId, OrderedTicket][], provider = 'pretix') =>
-    removeShiftsForLostTickets(canceled, provider, client as unknown as PoolClient);
+  const run = (
+    canceled: [AccountId, OrderedTicket][],
+    provider = 'pretix',
+    canceledByEmail: [string, OrderedTicket][] = []
+  ) =>
+    removeShiftsForLostTickets(
+      canceled,
+      provider,
+      client as unknown as PoolClient,
+      canceledByEmail
+    );
 
   // --- Tests -----------------------------------------------------------------------
 
@@ -415,6 +477,193 @@ describeWithDb('removeShiftsForLostTickets (real Postgres)', () => {
 
       expect(await signupsOf('user-1')).toEqual([]);
       expect(await signupsOf('user-2')).toEqual([shift]);
+    });
+  });
+  describe('an event with no ticket requirements', () => {
+    it('removes signups when the volunteer loses their only ticket for the Pretix event with the same slug', async () => {
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await linkAccount('user-1', 'cust-1');
+      await signUp('user-1', shift);
+
+      await run([['cust-1', makeTicket(11)]]);
+
+      expect(await signupsOf('user-1')).toEqual([]);
+    });
+
+    it('keeps signups while the volunteer holds any other ticket type for that Pretix event', async () => {
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(99));
+      await signUp('user-1', shift);
+
+      await run([['cust-1', makeTicket(11)]]);
+
+      expect(await signupsOf('user-1')).toEqual([shift]);
+    });
+
+    it("leaves events whose slug is not the canceled ticket's Pretix event", async () => {
+      const event = await addEvent('other-festival');
+      const shift = await addShift(event);
+      await linkAccount('user-1', 'cust-1');
+      await signUp('user-1', shift);
+
+      await run([['cust-1', makeTicket(11)]]);
+
+      expect(await signupsOf('user-1')).toEqual([shift]);
+    });
+
+    it('only counts tickets from PRETIX_ORGANISER when it is set', async () => {
+      process.env.PRETIX_ORGANISER = 'org-b';
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await linkAccount('user-1', 'cust-1');
+      await signUp('user-1', shift);
+
+      // org-a's ticket never gave access, so losing it changes nothing
+      await run([['cust-1', makeTicket(11, 'O1', 'festival-2026', 'org-a')]]);
+      expect(await signupsOf('user-1')).toEqual([shift]);
+
+      await run([['cust-1', makeTicket(11, 'O1', 'festival-2026', 'org-b')]]);
+      expect(await signupsOf('user-1')).toEqual([]);
+    });
+  });
+
+  describe('userHasTicket', () => {
+    it('is false when the user holds no ticket for the event', async () => {
+      const event = await addEvent('festival-2026');
+      await linkAccount('user-1', 'cust-1');
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+    });
+
+    it('accepts any ticket type for the Pretix event with the same slug when the event has no requirements', async () => {
+      const event = await addEvent('festival-2026');
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(42));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+    });
+
+    it('does not accept a ticket for a Pretix event with a different slug', async () => {
+      const event = await addEvent('other-festival');
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(42));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+    });
+
+    it('only accepts tickets from PRETIX_ORGANISER when it is set', async () => {
+      process.env.PRETIX_ORGANISER = 'org-b';
+      const event = await addEvent('festival-2026');
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(42, 'O1', 'festival-2026', 'org-a'));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+
+      await holdTicket('cust-1', makeTicket(42, 'O2', 'festival-2026', 'org-b'));
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+    });
+
+    it('accepts only the required tickets when the event has requirements', async () => {
+      const event = await addEvent('festival-2026');
+      await requireTicket(event, makeTicket(11));
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(42));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+
+      await holdTicket('cust-1', makeTicket(11));
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+    });
+
+    it('accepts a required ticket for a differently named Pretix event', async () => {
+      const event = await addEvent('festival-2026');
+      const ticket = makeTicket(5, 'O1', 'pre-sale');
+      await requireTicket(event, ticket);
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', ticket);
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+    });
+  });
+  describe('tickets held by attendee email', () => {
+    it('counts for the user with that email, whatever its case', async () => {
+      const event = await addEvent('festival-2026');
+      await addUser('user-1', 'Person@Example.org');
+      await holdTicketByEmail('person@example.org', makeTicket(42));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+    });
+
+    it('does not count for other users', async () => {
+      const event = await addEvent('festival-2026');
+      await addUser('user-1', 'person@example.org');
+      await holdTicketByEmail('someone-else@example.org', makeTicket(42));
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+    });
+
+    it('removes signups when the attendee loses their only ticket', async () => {
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await addUser('user-1', 'person@example.org');
+      await signUp('user-1', shift);
+
+      const removed = await run([], 'pretix', [['person@example.org', makeTicket(11)]]);
+
+      expect(removed).toEqual([{ userId: 'user-1', shiftId: shift, eventId: event }]);
+      expect(await signupsOf('user-1')).toEqual([]);
+    });
+
+    it('keeps signups when the attendee still holds a ticket through their account', async () => {
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await addUser('user-1', 'person@example.org');
+      await linkAccount('user-1', 'cust-1');
+      await holdTicket('cust-1', makeTicket(12));
+      await signUp('user-1', shift);
+
+      await run([], 'pretix', [['person@example.org', makeTicket(11)]]);
+
+      expect(await signupsOf('user-1')).toEqual([shift]);
+    });
+
+    it('keeps signups when the customer still holds a ticket by attendee email', async () => {
+      const event = await addEvent('festival-2026');
+      const shift = await addShift(event);
+      await addUser('user-1', 'person@example.org');
+      await linkAccount('user-1', 'cust-1');
+      await holdTicketByEmail('person@example.org', makeTicket(12));
+      await signUp('user-1', shift);
+
+      await run([['cust-1', makeTicket(11)]]);
+
+      expect(await signupsOf('user-1')).toEqual([shift]);
+    });
+  });
+
+  describe('clearTicketsForOrders', () => {
+    it('removes and returns only the given orders’ tickets, from accounts and emails', async () => {
+      const kept = makeTicket(11, 'KEEP');
+      await holdTicket('cust-1', makeTicket(11, 'O1'));
+      await holdTicket('cust-1', kept);
+      await holdTicketByEmail('a@example.org', makeTicket(12, 'O1'));
+
+      const removed = await clearTicketsForOrders(
+        ['org-a/festival-2026/O1'],
+        client as unknown as PoolClient
+      );
+
+      expect(removed).toEqual({
+        accounts: [['cust-1', makeTicket(11, 'O1')]],
+        emails: [['a@example.org', makeTicket(12, 'O1')]]
+      });
+      const left = await client.query('SELECT "orderRef" FROM account_ticket');
+      expect(left.rows).toEqual([{ orderRef: kept.orderRef }]);
+      const leftByEmail = await client.query('SELECT 1 FROM email_ticket');
+      expect(leftByEmail.rows).toEqual([]);
     });
   });
 });

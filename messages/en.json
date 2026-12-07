@@ -294,7 +294,7 @@
     "updateButton": "Update Event",
     "cancelButton": "Cancel",
     "ticketing": "Ticketing",
-    "ticketingDescription": "To restrict volunteering to ticket-holders, connect one or more tickets that grant volunteer access.",
+    "ticketingDescription": "Volunteers need a ticket to sign up for shifts. With no tickets connected, any ticket for the Pretix event with this event's slug counts. Connect tickets to accept only those.",
     "requiredVolunteerHours": "Required volunteer hours",
     "requiredVolunteerHoursDescription": "Minimum hours each volunteer should sign up for. 0 means no minimum.",
     "requiredVolunteerHoursPlaceholder": "0",

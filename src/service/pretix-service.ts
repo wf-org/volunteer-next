@@ -12,7 +12,8 @@ const ORDER_FIELDS = [
   'event',
   'code',
   'positions.item',
-  'positions.canceled'
+  'positions.canceled',
+  'positions.attendee_email'
 ];
 
 const stripSlashes = (host: string) => host.replace(/\/+$/, '');

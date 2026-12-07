@@ -83,6 +83,10 @@ PRETIX_ORGANISER=<Your Pretix Organiser here>
 
 [Create a webhook in Pretix](https://docs.pretix.eu/dev/api/webhooks.html) with Target URL `https://your-volunteer-portal-url/webhook/pretix/{TICKETING_SECRET}/` and select at least the "Order marked as Paid" and "Order canceled" events.
 
+Each ticket belongs to its attendee email in Pretix, matched to the volunteer with that email; a ticket without an attendee email belongs to the Pretix customer account that placed the order.
+
+By default, an event accepts any ticket (any item) for the Pretix event with the same slug, from `PRETIX_ORGANISER` (or any organiser, if unset). To accept only specific tickets, connect them in the event's settings.
+
 ## Production
 
 ### Deploying without docker (e.g. Vercel + Neon)

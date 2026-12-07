@@ -8,7 +8,9 @@ import {
   addTickets,
   saveTicketSyncHistory,
   getTicketsForUser,
-  removeTickets,
+  addEmailTickets,
+  clearTicketsForOrders,
+  normaliseTicketEmail,
   userHasTicket,
   removeShiftsForLostTickets
 } from './ticketing-service';
@@ -62,11 +64,13 @@ const setAuthProvider = (value?: string) => {
 
 const originalProvider = process.env.TICKETING_PROVIDER;
 const originalAuthProvider = process.env.OAUTH_PROVIDER_ID;
+const originalOrganiser = process.env.PRETIX_ORGANISER;
 
 beforeEach(() => {
   jest.resetAllMocks();
   setProvider('pretix');
   setAuthProvider('pretix-auth');
+  delete process.env.PRETIX_ORGANISER;
   mockQuery.mockResolvedValue({ rows: [] });
   // Parses "provider:organiser:event:id", the format used by these tests
   mockTicketFromString.mockImplementation((value: string): Ticket => {
@@ -83,6 +87,11 @@ beforeEach(() => {
 afterAll(() => {
   setProvider(originalProvider);
   setAuthProvider(originalAuthProvider);
+  if (originalOrganiser === undefined) {
+    delete process.env.PRETIX_ORGANISER;
+  } else {
+    process.env.PRETIX_ORGANISER = originalOrganiser;
+  }
 });
 
 // --- getTicketRequirementsForEvent ------------------------------------------
@@ -346,84 +355,107 @@ describe('addTickets', () => {
   });
 });
 
-// --- removeTickets ------------------------------------------------------------------
+// --- normaliseTicketEmail ------------------------------------------------------------
 
-describe('removeTickets', () => {
+describe('normaliseTicketEmail', () => {
+  it('trims and lowercases', () => {
+    expect(normaliseTicketEmail('  Person@Example.ORG ')).toBe('person@example.org');
+  });
+
+  it.each([[undefined], [null], [''], ['   ']])('returns null for %p', (value) => {
+    expect(normaliseTicketEmail(value)).toBeNull();
+  });
+});
+
+// --- addEmailTickets ------------------------------------------------------------------
+
+describe('addEmailTickets', () => {
   it.each([[undefined], ['']])('does nothing when TICKETING_PROVIDER is %p', async (value) => {
     setProvider(value);
-    await removeTickets([['acc-1', volunteer]]);
+    await addEmailTickets([['a@example.org', volunteer]]);
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('does nothing when there are no accounts', async () => {
-    await removeTickets([]);
+  it('does nothing when there are no tickets', async () => {
+    await addEmailTickets([]);
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('removes a single ticket from an account', async () => {
-    await removeTickets([['acc-1', volunteer]]);
+  it('inserts every ticket in a single statement, keeping each ticket with its own email', async () => {
+    await addEmailTickets([
+      ['a@example.org', volunteer],
+      ['b@example.org', meetup]
+    ]);
     const { sql, params } = lastQuery();
-    expect(sql).toContain('DELETE FROM account_ticket');
-    expect(params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER]]);
-  });
-
-  it('removes several tickets from one account in a single statement', async () => {
-    await removeTickets([
-      ['acc-1', volunteer],
-      ['acc-1', dayPass]
-    ]);
-    const { params } = lastQuery();
     expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(sql).toContain('INSERT INTO email_ticket ("email", "ticket", "orderRef")');
+    expect(sql).toContain('ON CONFLICT DO NOTHING');
     expect(params).toEqual([
-      ['acc-1', 'acc-1'],
-      [VOLUNTEER, DAY_PASS],
-      [VOLUNTEER_ORDER, DAY_PASS_ORDER]
+      ['a@example.org', 'b@example.org'],
+      [VOLUNTEER, MEETUP],
+      [VOLUNTEER_ORDER, MEETUP_ORDER]
     ]);
-  });
-
-  it('removes tickets from several accounts in a single statement', async () => {
-    await removeTickets([
-      ['acc-1', volunteer],
-      ['acc-1', dayPass],
-      ['acc-2', meetup]
-    ]);
-    const { params } = lastQuery();
-    expect(mockQuery).toHaveBeenCalledTimes(1);
-    expect(params).toEqual([
-      ['acc-1', 'acc-1', 'acc-2'],
-      [VOLUNTEER, DAY_PASS, MEETUP],
-      [VOLUNTEER_ORDER, DAY_PASS_ORDER, MEETUP_ORDER]
-    ]);
-  });
-
-  it('serialises every ticket with ticketToString', async () => {
-    await removeTickets([
-      ['acc-1', volunteer],
-      ['acc-1', dayPass],
-      ['acc-2', meetup]
-    ]);
-    expect(mockTicketToString).toHaveBeenCalledTimes(3);
-    expect(mockTicketToString).toHaveBeenCalledWith(volunteer);
-    expect(mockTicketToString).toHaveBeenCalledWith(dayPass);
-    expect(mockTicketToString).toHaveBeenCalledWith(meetup);
-  });
-
-  it('uses the pool when no client is given', async () => {
-    await removeTickets([['acc-1', volunteer]]);
-    expect(mockQuery).toHaveBeenCalledTimes(1);
   });
 
   it('uses the provided client instead of the pool', async () => {
     const { client, query } = makeClient();
-    await removeTickets([['acc-1', volunteer]], client);
+    await addEmailTickets([['a@example.org', volunteer]], client);
     expect(query).toHaveBeenCalledTimes(1);
-    expect(lastQuery(query).params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER]]);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
+// --- clearTicketsForOrders ------------------------------------------------------------
+
+describe('clearTicketsForOrders', () => {
+  it.each([[undefined], ['']])(
+    'returns nothing without querying when TICKETING_PROVIDER is %p',
+    async (value) => {
+      setProvider(value);
+      await expect(clearTicketsForOrders([VOLUNTEER_ORDER])).resolves.toEqual({
+        accounts: [],
+        emails: []
+      });
+      expect(mockQuery).not.toHaveBeenCalled();
+    }
+  );
+
+  it('returns nothing without querying when there are no orders', async () => {
+    await expect(clearTicketsForOrders([])).resolves.toEqual({ accounts: [], emails: [] });
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('propagates database errors', async () => {
-    mockQuery.mockRejectedValueOnce(new Error('remove failed'));
-    await expect(removeTickets([['acc-1', volunteer]])).rejects.toThrow('remove failed');
+  it('deletes the orders’ tickets from both accounts and emails', async () => {
+    const { client, query } = makeClient();
+    await clearTicketsForOrders([VOLUNTEER_ORDER, MEETUP_ORDER], client);
+
+    expect(query).toHaveBeenCalledTimes(2);
+    const [accountSql, accountParams] = query.mock.calls[0];
+    const [emailSql, emailParams] = query.mock.calls[1];
+    expect(normalise(accountSql)).toContain(
+      'DELETE FROM account_ticket WHERE "orderRef" = ANY($1::text[])'
+    );
+    expect(normalise(emailSql)).toContain(
+      'DELETE FROM email_ticket WHERE "orderRef" = ANY($1::text[])'
+    );
+    expect(accountParams).toEqual([[VOLUNTEER_ORDER, MEETUP_ORDER]]);
+    expect(emailParams).toEqual([[VOLUNTEER_ORDER, MEETUP_ORDER]]);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('returns the removed Holder+Ticket pairs', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ holder: 'acc-1', ticket: VOLUNTEER, orderRef: VOLUNTEER_ORDER }]
+      })
+      .mockResolvedValueOnce({
+        rows: [{ holder: 'b@example.org', ticket: MEETUP, orderRef: MEETUP_ORDER }]
+      });
+
+    await expect(clearTicketsForOrders([VOLUNTEER_ORDER, MEETUP_ORDER])).resolves.toEqual({
+      accounts: [['acc-1', volunteer]],
+      emails: [['b@example.org', meetup]]
+    });
   });
 });
 
@@ -502,6 +534,13 @@ describe('getTicketsForUser', () => {
     expect(params).toEqual([USER_ID]);
   });
 
+  it('includes the tickets held by the user’s email', async () => {
+    await getTicketsForUser(USER_ID);
+    const { sql } = lastQuery();
+    expect(sql).toContain('FROM email_ticket et JOIN "user" u ON et.email = LOWER(TRIM(u.email))');
+    expect(sql).toContain('WHERE u.id = $1');
+  });
+
   it('returns an empty array when the user has no tickets', async () => {
     await expect(getTicketsForUser(USER_ID)).resolves.toEqual([]);
     expect(mockTicketFromString).not.toHaveBeenCalled();
@@ -566,25 +605,53 @@ describe('userHasTicket', () => {
       expect(mockQuery).toHaveBeenCalledTimes(1);
     });
 
-    it('passes the user id and the event id as the query parameters, in that order', async () => {
+    it('passes the user id, the event id and PRETIX_ORGANISER as the query parameters, in that order', async () => {
+      process.env.PRETIX_ORGANISER = 'org-a';
       mockHasTicket(true);
 
       await userHasTicket(USER_ID, EVENT_ID);
 
-      expect(lastQuery().params).toEqual([USER_ID, EVENT_ID]);
+      expect(lastQuery().params).toEqual([USER_ID, EVENT_ID, 'org-a']);
     });
 
-    it('checks for ticket requirements on the event, and for a matching ticket held by the user', async () => {
+    it.each([{ organiser: undefined }, { organiser: '' }, { organiser: '  ' }])(
+      'passes a null organiser when PRETIX_ORGANISER is $organiser',
+      async ({ organiser }) => {
+        if (organiser === undefined) {
+          delete process.env.PRETIX_ORGANISER;
+        } else {
+          process.env.PRETIX_ORGANISER = organiser;
+        }
+        mockHasTicket(true);
+
+        await userHasTicket(USER_ID, EVENT_ID);
+
+        expect(lastQuery().params[2]).toBeNull();
+      }
+    );
+
+    it('checks the tickets held by the user against the event', async () => {
       mockHasTicket(true);
 
       await userHasTicket(USER_ID, EVENT_ID);
 
       const { sql } = lastQuery();
-      expect(sql).toContain('NOT EXISTS (SELECT 1 FROM ticket_requirement WHERE "eventId" = $2)');
       expect(sql).toContain('JOIN account_ticket atk ON atk."accountId" = acc."accountId"');
-      expect(sql).toContain('JOIN ticket_requirement tr ON tr.ticket = atk.ticket');
-      expect(sql).toContain('WHERE acc."userId" = $1 AND tr."eventId" = $2');
+      expect(sql).toContain('JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))');
+      expect(sql).toContain('JOIN held h ON h."userId" = $1');
+      expect(sql).toContain('WHERE e.id = $2');
       expect(sql).toContain('AS "hasTicket"');
+    });
+
+    it('accepts only required tickets when the event has requirements, and otherwise any ticket for the Pretix event with the same slug', async () => {
+      mockHasTicket(true);
+
+      await userHasTicket(USER_ID, EVENT_ID);
+
+      const { sql } = lastQuery();
+      expect(sql).toContain('WHERE req."eventId" = e.id AND req.ticket = h.ticket');
+      expect(sql).toContain("ELSE split_part(h.ticket, '/', 3) = e.slug");
+      expect(sql).toContain("($3::text IS NULL OR split_part(h.ticket, '/', 2) = $3::text)");
     });
 
     it.each([{ hasTicket: true }, { hasTicket: false }])(
@@ -644,7 +711,8 @@ describe('removeShiftsForLostTickets', () => {
       expect(lastQuery().sql).toContain('DELETE FROM shift_volunteer sv');
     });
 
-    it('passes the account ids and ticket strings as parallel arrays, then the provider', async () => {
+    it('passes the account ids and ticket strings as parallel arrays, then the provider and PRETIX_ORGANISER', async () => {
+      process.env.PRETIX_ORGANISER = 'org-a';
       await removeShiftsForLostTickets(
         [
           ['acc-1', volunteer],
@@ -657,8 +725,30 @@ describe('removeShiftsForLostTickets', () => {
       expect(lastQuery().params).toEqual([
         ['acc-1', 'acc-1', 'acc-2'],
         [VOLUNTEER, DAY_PASS, MEETUP],
-        'pretix'
+        'pretix',
+        'org-a',
+        [],
+        []
       ]);
+    });
+
+    it('passes tickets lost by email as parallel arrays after the organiser', async () => {
+      await removeShiftsForLostTickets([], 'pretix', undefined, [
+        ['a@example.org', volunteer],
+        ['b@example.org', meetup]
+      ]);
+
+      const { sql, params } = lastQuery();
+      expect(params).toEqual([
+        [],
+        [],
+        'pretix',
+        null,
+        ['a@example.org', 'b@example.org'],
+        [VOLUNTEER, MEETUP]
+      ]);
+      expect(sql).toContain('FROM unnest($5::text[], $6::text[]) AS ce(email, ticket)');
+      expect(sql).toContain('JOIN "user" u ON LOWER(TRIM(u.email)) = ce.email');
     });
 
     it('serialises every canceled ticket with ticketToString, and does not send the order references', async () => {
@@ -673,7 +763,7 @@ describe('removeShiftsForLostTickets', () => {
       expect(mockTicketToString).toHaveBeenCalledTimes(2);
       expect(mockTicketToString).toHaveBeenCalledWith(volunteer);
       expect(mockTicketToString).toHaveBeenCalledWith(meetup);
-      expect(lastQuery().params).toHaveLength(3);
+      expect(lastQuery().params).toHaveLength(6);
       expect(JSON.stringify(lastQuery().params)).not.toContain(VOLUNTEER_ORDER);
     });
 
@@ -691,12 +781,14 @@ describe('removeShiftsForLostTickets', () => {
       );
     });
 
-    it('starts from the canceled tickets, so only their users and the events that required them are affected', async () => {
+    it('starts from the canceled tickets, so only their users and the events they gave access to are affected', async () => {
       await removeShiftsForLostTickets([['acc-1', volunteer]], 'pretix');
 
       const { sql } = lastQuery();
       expect(sql).toContain('FROM unnest($1::text[], $2::text[]) AS c("accountId", ticket)');
-      expect(sql).toContain('JOIN ticket_requirement tr ON tr.ticket = c.ticket');
+      expect(sql).toContain('JOIN event e ON');
+      expect(sql).toContain('WHERE req."eventId" = e.id AND req.ticket = c.ticket');
+      expect(sql).toContain("ELSE split_part(c.ticket, '/', 3) = e.slug");
       expect(sql).toContain('DELETE FROM shift_volunteer sv USING affected a, shift s, team t');
       expect(sql).toContain('AND t."eventId" = a."eventId"');
     });
@@ -706,9 +798,10 @@ describe('removeShiftsForLostTickets', () => {
 
       const { sql } = lastQuery();
       expect(sql).toContain('AND NOT EXISTS (');
-      expect(sql).toContain('JOIN account_ticket atk ON atk."accountId" = acc2."accountId"');
-      expect(sql).toContain('JOIN ticket_requirement tr2 ON tr2.ticket = atk.ticket');
-      expect(sql).toContain('WHERE acc2."userId" = a."userId" AND tr2."eventId" = a."eventId"');
+      expect(sql).toContain('JOIN held h ON h."userId" = a."userId"');
+      expect(sql).toContain('JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))');
+      expect(sql).toContain('WHERE e2.id = a."eventId"');
+      expect(sql).toContain('WHERE req."eventId" = e2.id AND req.ticket = h.ticket');
     });
 
     it('returns the removed signups', async () => {
@@ -753,7 +846,7 @@ describe('removeShiftsForLostTickets', () => {
       await removeShiftsForLostTickets([['acc-1', volunteer]], 'pretix', client);
 
       expect(query).toHaveBeenCalledTimes(1);
-      expect(lastQuery(query).params).toEqual([['acc-1'], [VOLUNTEER], 'pretix']);
+      expect(lastQuery(query).params).toEqual([['acc-1'], [VOLUNTEER], 'pretix', null, [], []]);
       expect(mockQuery).not.toHaveBeenCalled();
     });
 
