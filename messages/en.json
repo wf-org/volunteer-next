@@ -215,7 +215,7 @@
     "errors": {
       "userNameRequired": "User name is required",
       "userEmailRequired": "User email is required",
-      "eventIdRequiredForOrganiser": "Event ID is required for organiser role",
+      "eventIdRequiredForOrganiser": "Event ID is required for organizer role",
       "eventIdRequiredForTeamLead": "Event ID is required for team-lead role",
       "teamIdRequiredForTeamLead": "Team ID is required for team-lead role"
     }
@@ -240,7 +240,7 @@
   },
   "NoEventsPage": {
     "title": "No events",
-    "description": "There are currently no events available. Please check back later or contact your event organiser for more information."
+    "description": "There are currently no events available. Please check back later or contact your event organizer for more information."
   },
   "ResetPasswordEmail": {
     "subject": "Reset your password",
@@ -282,7 +282,7 @@
     "startDateDescription": "When the event begins.",
     "endDate": "End Date",
     "endDateDescription": "When the event ends.",
-    "eventOrganiser": "Event Organiser",
+    "eventOrganiser": "Event Organizer",
     "eventOrganiserDescription": "The main point of contact for the event. This person will have admin access to the event and all its teams.",
     "eventLogo": "Event Logo",
     "eventLogoDescription": "Select an image to upload. Supported file types are SVG, PNG, JPG, and WEBP.",
@@ -316,7 +316,7 @@
     "roleFilterLabel": "Filter by role",
     "allRoles": "All roles",
     "admin": "Admin",
-    "organiser": "Organiser",
+    "organiser": "Organizer",
     "teamLead": "Team Lead",
     "eventHoursFilterLabel": "Filter by event hours",
     "eventHoursPlaceholder": "Min. hours volunteered",
@@ -351,7 +351,7 @@
     "roles": "Roles",
     "admin": "Admin",
     "teamLead": "Team Lead",
-    "eventOrganiser": "Event Organiser",
+    "eventOrganiser": "Event Organizer",
     "roleType": "Type",
     "eventName": "Event Name",
     "teamName": "Team Name",
@@ -359,9 +359,9 @@
     "noRoles": "No roles assigned",
     "cancelButton": "Cancel",
     "duplicateAdminRole": "This user already has an admin role",
-    "duplicateOrganiserRole": "This user already has an organiser role for this event",
+    "duplicateOrganiserRole": "This user already has an organizer role for this event",
     "duplicateTeamLeadRole": "This user already has a team lead role for this event and team",
-    "eventRequired": "Event is required for organiser role",
+    "eventRequired": "Event is required for organizer role",
     "eventAndTeamRequired": "Event and team are required for team lead role",
     "cannotRemoveOwnAdminRole": "You cannot remove your own admin role",
     "addRole": "Add Role"
@@ -454,7 +454,7 @@
     "minVolunteersDescription": "The minimum number of volunteers needed.",
     "maxVolunteers": "Maximum Volunteers Needed",
     "maxVolunteersDescription": "The maximum number of volunteers needed.",
-    "active": "Active (inactive shifts are only visible to admins, organisers and this team's leads)",
+    "active": "Active (inactive shifts are only visible to admins, organizers and this team's leads)",
     "requirements": "Shift Requirements",
     "requirementsDescription": "Qualifications that volunteers must have to sign up for this shift. Optional.",
     "none": "None",
@@ -470,7 +470,7 @@
     "edit": "Edit Qualification"
   },
   "QualificationList": {
-    "none": "No qualifications yet. To gain qualifications, reach out to your event organiser or team lead."
+    "none": "No qualifications yet. To gain qualifications, reach out to your event organizer or team lead."
   },
   "QualificationDetails": {
     "delete": "Delete Qualification",
@@ -512,7 +512,7 @@
   },
   "RoleBadge": {
     "admin": "Admin",
-    "organiser": "Organiser",
+    "organiser": "Organizer",
     "team-lead": "Team Lead"
   },
   "DeleteButton": {
@@ -592,7 +592,7 @@
     "unknownQualification": "a qualification",
     "shiftWithTeam": "{shift} ({team})",
     "roleAdmin": "admin",
-    "roleOrganiser": "organiser",
+    "roleOrganiser": "organizer",
     "roleTeamLead": "team lead of {team}",
     "volunteerAddedSelf": "{user} signed up for {shift}",
     "volunteerAddedOther": "{actor} signed {user} up for {shift}",
