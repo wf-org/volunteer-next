@@ -67,7 +67,7 @@
       "title": "Shifts",
       "ticketRequiredBannerTitle": "Ticket required",
       "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts.",
-      "signupOverlap": "It overlaps with a shift you're already doing: {shifts}. Cancel that one first if you'd rather do this shift.",
+      "signupOverlap": "This overlaps with a shift you're already signed-up for: {shifts}. Cancel that one first if you'd rather do this shift.",
       "signupFull": "Sorry, this shift just filled up."
     },
     "VolunteersTab": {
