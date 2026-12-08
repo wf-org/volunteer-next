@@ -13,6 +13,10 @@ import { usersToVolunteers } from '@/lib/volunteer';
 import { getPermissionsProfile } from '@/utils/permissions';
 import { getEventsPath } from '@/utils/path';
 import { getMaxImageSizeBytes, uploadImageAction } from '@/lib/image';
+import { getTicketingContext } from '@/service/pretix-service';
+import { validateTicketStrings } from '@/validator/ticket-validator';
+import { addTicketRequirementsToEvent } from '@/service/ticketing-service';
+import { isTicketingEnabled } from '@/lib/environment';
 
 const PAGE_KEY = 'CreateEventPage';
 
@@ -26,6 +30,7 @@ export default async function CreateEvent({ searchParams }: PageProps<'/create-e
 
     const newEvent = validateNewEvent(data);
     const organiser = validateUserIds(data, 'organiserId')[0]; // Only single organiser supported for now
+    const ticketRequirements = validateTicketStrings(data);
     const cloneFromId = data.get('cloneFromId')?.toString() || undefined;
     if (cloneFromId && !(await getEventsById([cloneFromId]))[0]) {
       throw new Error('Event to clone not found');
@@ -34,6 +39,7 @@ export default async function CreateEvent({ searchParams }: PageProps<'/create-e
     await inTransaction(async (client) => {
       const createdEvent = await createEvent(newEvent, client);
       await addRoleToUsers({ type: 'organiser', eventId: createdEvent.id }, [organiser], client);
+      await addTicketRequirementsToEvent(createdEvent.id, ticketRequirements, client);
       if (cloneFromId) {
         await cloneEventStructure(cloneFromId, createdEvent.id, client);
       }
@@ -55,6 +61,10 @@ export default async function CreateEvent({ searchParams }: PageProps<'/create-e
     : undefined;
   const cloneOrganiser = volunteers.find((v) => v.id === cloneOrganiserId);
 
+  const ticketingContext: TicketingContext | undefined = isTicketingEnabled()
+    ? await getTicketingContext()
+    : undefined;
+
   return (
     <Flex direction="column" gap="4">
       <Heading my="4">{t(cloneSource ? 'cloneTitle' : 'title')}</Heading>
@@ -66,6 +76,7 @@ export default async function CreateEvent({ searchParams }: PageProps<'/create-e
           maxImageSizeBytes={maxImageSizeBytes}
           backOnCancel
           organiserOptions={volunteers}
+          ticketingContext={ticketingContext}
           cloneSource={cloneSource}
           editingOrganiser={cloneOrganiser}
         />

@@ -2,7 +2,8 @@
   "EventsManagementPage": {
     "title": "Events Dashboard",
     "noEvents": "No events yet!",
-    "createEvent": "Add event"
+    "createEvent": "Add event",
+    "syncTickets": "Resync tickets"
   },
   "DashboardPage": {
     "yourDashboard": "Your dashboard",
@@ -65,8 +66,7 @@
     "InfoTab": {},
     "ShiftsTab": {
       "title": "Shifts",
-      "ticketRequiredBannerTitle": "Ticket required",
-      "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts.",
+      "needTicket": "You won't be able to sign up for shifts until you have a ticket to {eventName}",
       "signupOverlap": "This shift overlaps with a shift you're already signed up for: {shifts}",
       "signupFull": "Sorry, this shift just filled up."
     },
@@ -206,7 +206,7 @@
     "importVolunteersPending": "Importing…",
     "importVolunteersProcessingHint": "This can take a minute for large events.",
     "importVolunteersSuccessTitle": "Import complete",
-    "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
+    "importVolunteersSuccessMessage": "Found {attendeeCount} ticket holders: {createdCount} added, {undeletedCount} restored. {cancelledCount} people only have cancelled tickets.",
     "importVolunteersFailureTitle": "Import failed",
     "importVolunteersFailureMessage": "Couldn’t import volunteers from Pretix. Check the server logs and try again."
   },
@@ -293,6 +293,8 @@
     "createButton": "Create Event",
     "updateButton": "Update Event",
     "cancelButton": "Cancel",
+    "ticketing": "Ticketing",
+    "ticketingDescription": "Volunteers need a ticket to sign up for shifts. With no tickets connected, any ticket for the Pretix event with this event's slug counts. Connect tickets to accept only those.",
     "requiredVolunteerHours": "Required volunteer hours",
     "requiredVolunteerHoursDescription": "Minimum hours each volunteer should sign up for. 0 means no minimum.",
     "requiredVolunteerHoursPlaceholder": "0",
@@ -658,5 +660,16 @@
     "emailScheduled": "Email to {to} scheduled for {time}: {subject}",
     "emailFailed": "Email to {to} failed {count, plural, one {# time} other {# times}}: {subject}",
     "emailDropped": "Email to {to} not sent, nothing left to say: {subject}"
+  },
+  "TicketPicker": {
+    "title": "Connect a ticket",
+    "save": "Save Changes",
+    "cancel": "Cancel",
+    "organiser": "Organiser",
+    "event": "Event",
+    "item": "Item"
+  },
+  "TicketList": {
+    "disconnect": "Disconnect {ticketName}"
   }
 }

@@ -18,7 +18,7 @@ import { getPermissionsProfile } from '@/utils/permissions';
 import { ArrowRightIcon } from '@radix-ui/react-icons';
 import TeamCard from '@/ui/team-card';
 import { getQualificationsForEvent } from '@/service/qualification-service';
-import { hasValidPretixTicketForEvent, isPretixTicketCheckEnabled } from '@/lib/pretix-ticket';
+import { userHasTicket } from '@/service/ticketing-service';
 
 const PAGE_KEY = 'DashboardPage';
 
@@ -41,9 +41,7 @@ export default async function DashboardPage() {
     redirect('/');
   }
 
-  const ticketChecksEnabled = isPretixTicketCheckEnabled();
-  const hasTicket =
-    !ticketChecksEnabled ? true : await hasValidPretixTicketForEvent(user.email, event.slug);
+  const hasTicket = await userHasTicket(user.id, event.id);
 
   const permissionsProfile = getPermissionsProfile(user);
   const shifts = await getShiftsForVolunteer(event.id, user.id);
@@ -87,7 +85,7 @@ export default async function DashboardPage() {
         {t('yourDashboard')}
       </Heading>
 
-      {ticketChecksEnabled && !hasTicket && (
+      {!hasTicket && (
         <Card
           style={
             {

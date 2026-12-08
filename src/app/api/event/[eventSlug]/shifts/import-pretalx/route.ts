@@ -20,6 +20,7 @@ import { checkAuthorisation } from '@/session';
 import { getEventShiftsPath } from '@/utils/path';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
+import { normaliseEmail } from '@/utils/email';
 
 /** Shift length for every imported pretalx session, regardless of session length. */
 const PRETALX_SESSION_SHIFT_HOURS = 1;
@@ -70,7 +71,7 @@ export const POST = async (
     const usersByEmail = new Map<string, User>(
       (await getUsers())
         .filter((user) => !user.deletedAt)
-        .map((user) => [user.email.trim().toLowerCase(), user])
+        .map((user) => [normaliseEmail(user.email), user])
     );
     const lastEventDay = getEventLengthDays(event);
 

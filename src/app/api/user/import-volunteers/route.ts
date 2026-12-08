@@ -1,5 +1,7 @@
-import { getPretixAttendeesForEvent } from '@/lib/pretix-ticket';
-import { createUser, syncEventVolunteers, getUsers, undeleteUser } from '@/service/user-service';
+import { isTicketingEnabled } from '@/lib/environment';
+import { syncEventTicketHolders } from '@/lib/ticketing';
+import { createUser, getUsers, undeleteUser } from '@/service/user-service';
+import { normaliseEmail } from '@/utils/email';
 import { checkAuthorisation, getCurrentEvent } from '@/session';
 import { getEventsPath, getUsersDashboardPath } from '@/utils/path';
 import { NextResponse } from 'next/server';
@@ -24,8 +26,6 @@ const withImportStatus = (
   }
   return `${getUsersDashboardPath()}?${params.toString()}`;
 };
-
-const normaliseEmail = (email: string): string => email.trim().toLowerCase();
 
 const getFallbackNameFromEmail = (email: string): string => {
   const localPart = email.split('@')[0]?.trim();
@@ -52,6 +52,11 @@ export const POST = async (): Promise<Response> => {
     return redirectTo(getEventsPath());
   }
 
+  if (!isTicketingEnabled()) {
+    console.warn('[user-import] skipped: ticketing is not enabled', { importRunId });
+    return redirectTo(withImportStatus('failure'));
+  }
+
   try {
     console.info('[user-import] fetching attendees from Pretix', {
       importRunId,
@@ -59,7 +64,8 @@ export const POST = async (): Promise<Response> => {
       eventSlug: event.slug
     });
 
-    const attendees = await getPretixAttendeesForEvent(event.slug);
+    // Also refreshes the tickets of the event's orders
+    const { holders: attendees, canceledEmails } = await syncEventTicketHolders(event);
     const existingUsers = await getUsers();
     const usersByEmail = new Map<string, User>(
       existingUsers.map((user) => [normaliseEmail(user.email), user])
@@ -67,7 +73,6 @@ export const POST = async (): Promise<Response> => {
 
     let createdCount = 0;
     let undeletedCount = 0;
-    const attendeeUserIds: UserId[] = [];
 
     console.info('[user-import] fetched data', {
       importRunId,
@@ -85,11 +90,9 @@ export const POST = async (): Promise<Response> => {
           email: attendee.email
         });
         usersByEmail.set(normaliseEmail(created.email), created);
-        attendeeUserIds.push(created.id);
         createdCount += 1;
         continue;
       }
-      attendeeUserIds.push(existing.id);
 
       if (existing.deletedAt) {
         await undeleteUser(existing.id);
@@ -100,19 +103,8 @@ export const POST = async (): Promise<Response> => {
       // creating an account.
     }
 
-    // Record ticket holders as event volunteers so they can be filtered by event before signing
-    // up, and mark anyone no longer holding a valid ticket as cancelled. An empty attendee list
-    // is more likely a Pretix/config problem than every ticket being cancelled, so skip the sync.
-    let cancelledCount = 0;
-    if (attendeeUserIds.length > 0) {
-      const sync = await syncEventVolunteers(event.id, attendeeUserIds);
-      cancelledCount = sync.cancelledCount;
-      console.info('[user-import] synced event volunteers', { importRunId, ...sync });
-    } else {
-      console.warn('[user-import] no attendees returned; event volunteers not synced', {
-        importRunId
-      });
-    }
+    // Volunteers whose tickets were all canceled are found from their canceled tickets
+    const cancelledCount = canceledEmails.length;
 
     console.info('[user-import] complete', {
       importRunId,

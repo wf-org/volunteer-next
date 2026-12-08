@@ -11,6 +11,7 @@ import { cache } from 'react';
 import { randomUUID } from 'node:crypto';
 import { canAccess } from '@/utils/permissions';
 import { usersToVolunteers, userToVolunteer } from '@/lib/volunteer';
+import { defaultTicketOrganiser, userHasEventTicketSql } from '@/service/ticketing-service';
 
 const roleFromRow = (row: any): UserRole => {
   switch (row.type) {
@@ -82,7 +83,7 @@ export const getUser = cache(async (userId: UserId, eventId?: EventId): Promise<
     LEFT JOIN role r ON u.id = r."userId"
       AND (r."eventId" IS NULL OR r."eventId" = $2)
     WHERE u.id = $1
-  `,
+   `,
     [userId, eventId ?? null]
   );
 
@@ -191,26 +192,27 @@ export const getFilteredUsers = cache(
     // Hours filters use the filtered event if one is selected, otherwise the current event
     const hoursEventId = filters.eventId ?? eventId;
     if (filters.cancelledTicket && hoursEventId) {
-      // Replaces the event membership check below, which excludes cancelled tickets
-      queryParams.push(hoursEventId);
+      // Replaces the event membership check below, which excludes canceled tickets
+      queryParams.push(hoursEventId, defaultTicketOrganiser());
+      const [eventParam, organiserParam] = [queryParams.length - 1, queryParams.length].map(
+        (i) => `$${i}`
+      );
       queryParts.push(
-        `EXISTS (
-          SELECT 1 FROM event_volunteer ev
-          WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
-            AND ev.cancelled_at IS NOT NULL
+        `(
+          ${userHasEventTicketSql('u.id', eventParam, organiserParam, true)}
+          AND NOT ${userHasEventTicketSql('u.id', eventParam, organiserParam)}
         )`
       );
     } else if (filters.eventId) {
-      queryParams.push(filters.eventId);
-      // In the event = imported ticket holder, has a shift in it, or has a role in it,
-      // excluding anyone whose imported ticket has since been cancelled
+      queryParams.push(filters.eventId, defaultTicketOrganiser());
+      const [eventParam, organiserParam] = [queryParams.length - 1, queryParams.length].map(
+        (i) => `$${i}`
+      );
+      // In the event = holds a ticket it accepts, or has a shift or a role in it,
+      // excluding anyone whose ticket for it has been canceled
       queryParts.push(
         `(
-          EXISTS (
-            SELECT 1 FROM event_volunteer ev
-            WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
-              AND ev.cancelled_at IS NULL
-          )
+          ${userHasEventTicketSql('u.id', eventParam, organiserParam)}
           OR (
             (
               EXISTS (
@@ -218,18 +220,14 @@ export const getFilteredUsers = cache(
                 FROM shift_volunteer sv
                 JOIN shift s ON sv.shift_id = s.id
                 JOIN team t ON s."teamId" = t.id
-                WHERE sv.user_id = u.id AND t."eventId" = $${queryParams.length}
+                WHERE sv.user_id = u.id AND t."eventId" = ${eventParam}
               )
               OR EXISTS (
                 SELECT 1 FROM role r
-                WHERE r."userId" = u.id AND r."eventId" = $${queryParams.length}
+                WHERE r."userId" = u.id AND r."eventId" = ${eventParam}
               )
             )
-            AND NOT EXISTS (
-              SELECT 1 FROM event_volunteer ev
-              WHERE ev.user_id = u.id AND ev.event_id = $${queryParams.length}
-                AND ev.cancelled_at IS NOT NULL
-            )
+            AND NOT ${userHasEventTicketSql('u.id', eventParam, organiserParam, true)}
           )
         )`
       );
@@ -283,7 +281,7 @@ export const getFilteredUsers = cache(
         AND (r."eventId" IS NULL OR r."eventId" = $1)
       ${whereClause}
       ORDER BY u."chosenName" ASC
-    `,
+      `,
       queryParams
     );
 
@@ -329,20 +327,20 @@ export const getUsersWithRole = cache(
     }
     const result = await pool.query(
       `
-    SELECT
-      u.id,
-      u.name,
-      u."chosenName",
-      u.email,
-      u."deletedAt",
-      r.type,
-      r."eventId",
-      r."teamId"
-    FROM "user" u
-    LEFT JOIN role r ON u.id = r."userId"
-      AND (r."eventId" IS NULL OR r."eventId" = $1)
-    WHERE EXISTS (${roleQuery.join(' AND ')})
-  `,
+      SELECT
+        u.id,
+        u.name,
+        u."chosenName",
+        u.email,
+        u."deletedAt",
+        r.type,
+        r."eventId",
+        r."teamId"
+      FROM "user" u
+      LEFT JOIN role r ON u.id = r."userId"
+        AND (r."eventId" IS NULL OR r."eventId" = $1)
+      WHERE EXISTS (${roleQuery.join(' AND ')})
+      `,
       queryParams
     );
 
@@ -609,20 +607,20 @@ export const getTeamLeadsForTeam = cache(
   async (teamId: TeamId, eventId: EventId): Promise<User[]> => {
     const result = await pool.query(
       `
-    SELECT
-      u.id,
-      u.name,
-      u."chosenName",
-      u.email,
-      u."deletedAt",
-      r.type,
-      r."eventId",
-      r."teamId"
-    FROM "user" u
-    LEFT JOIN role r ON u.id = r."userId"
-      AND (r."eventId" IS NULL OR r."eventId" = $1)
-    WHERE r.type = 'team-lead' AND r."teamId" = $2
-  `,
+      SELECT
+        u.id,
+        u.name,
+        u."chosenName",
+        u.email,
+        u."deletedAt",
+        r.type,
+        r."eventId",
+        r."teamId"
+      FROM "user" u
+      LEFT JOIN role r ON u.id = r."userId"
+        AND (r."eventId" IS NULL OR r."eventId" = $1)
+      WHERE r.type = 'team-lead' AND r."teamId" = $2
+      `,
       [eventId ?? null, teamId]
     );
 
@@ -652,22 +650,22 @@ export const getVolunteersForShifts = cache(
     }
     const result = await pool.query(
       `
-    SELECT
-      u.id,
-      u.name,
-      u."chosenName",
-      u.email,
-      u."deletedAt",
-      r.type,
-      r."eventId",
-      r."teamId",
-      sv.shift_id
-    FROM "user" u
-    LEFT JOIN role r ON u.id = r."userId"
-      AND (r."eventId" IS NULL OR r."eventId" = $2)
-    JOIN shift_volunteer sv ON sv.user_id = u.id
-    WHERE sv.shift_id = ANY($1::uuid[])
-  `,
+      SELECT
+        u.id,
+        u.name,
+        u."chosenName",
+        u.email,
+        u."deletedAt",
+        r.type,
+        r."eventId",
+        r."teamId",
+        sv.shift_id
+      FROM "user" u
+      LEFT JOIN role r ON u.id = r."userId"
+        AND (r."eventId" IS NULL OR r."eventId" = $2)
+      JOIN shift_volunteer sv ON sv.user_id = u.id
+      WHERE sv.shift_id = ANY($1::uuid[])
+      `,
       [shiftIds, eventId]
     );
 
@@ -695,38 +693,30 @@ export const getVolunteersForShifts = cache(
 );
 
 /**
- * Syncs an event's ticket holders (independent of shifts): the given users are recorded as
- * active, and previously recorded users missing from the list are marked cancelled.
- * @param eventId - The event the users belong to.
- * @param activeUserIds - All users who currently hold a valid ticket for the event.
- * @param client - Optional database client for transaction support.
- * @returns How many users were newly added or reactivated, and how many were marked cancelled.
+ * Fetches a list of UserIds given a list of AccountIds
+ * @param accountIds - An array of AccountIds to get UserIds for
+ * @param provider - provider id (ie, 'pretix') to filter by
+ * @returns A map of AccountId to UserId
  */
-export const syncEventVolunteers = async (
-  eventId: EventId,
-  activeUserIds: UserId[],
-  client?: PoolClient
-): Promise<{ activatedCount: number; cancelledCount: number }> => {
-  const db = client || pool;
-  const activated = await db.query(
+export const getUserIdsForAccountIds = async (
+  accountIds: AccountId[],
+  provider: string
+): Promise<Map<AccountId, UserId>> => {
+  if (accountIds.length === 0) {
+    return new Map();
+  }
+  const params: any[] = [accountIds];
+  if (provider) {
+    params.push(provider);
+  }
+  const result = await pool.query<{ accountId: AccountId; userId: UserId }>(
     `
-    INSERT INTO event_volunteer ("event_id", "user_id")
-    SELECT $1, unnest($2::text[])
-    ON CONFLICT ("event_id", "user_id") DO UPDATE
-      SET "cancelled_at" = NULL
-      WHERE event_volunteer."cancelled_at" IS NOT NULL
-    `,
-    [eventId, activeUserIds]
+      SELECT "accountId", "userId"
+      FROM account
+      WHERE "accountId" = ANY($1::text[])
+      AND "providerId" = $2
+      `,
+    [accountIds, provider]
   );
-  const cancelled = await db.query(
-    `
-    UPDATE event_volunteer
-    SET "cancelled_at" = NOW()
-    WHERE "event_id" = $1
-      AND "cancelled_at" IS NULL
-      AND NOT ("user_id" = ANY($2::text[]))
-    `,
-    [eventId, activeUserIds]
-  );
-  return { activatedCount: activated.rowCount ?? 0, cancelledCount: cancelled.rowCount ?? 0 };
+  return new Map(result.rows.map((r) => [r.accountId, r.userId]));
 };

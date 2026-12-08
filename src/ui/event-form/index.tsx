@@ -6,7 +6,7 @@
 
 'use client';
 
-import { Flex, Text, TextField, Select, Button } from '@radix-ui/themes';
+import { Flex, TextField, Select, Button } from '@radix-ui/themes';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,6 +14,9 @@ import DatePicker from '../datepicker';
 import { EVENT_SLUG_PATTERN } from '@/validator/event-validator';
 import ImageSelector from '../image-selector';
 import { FormField } from '../form-dialog';
+import TicketPicker from '../ticket-picker';
+import TicketList from '../ticket-list';
+import { ticketToString } from '@/utils/ticket';
 
 interface Props {
   onSubmit: (data: FormData) => Promise<void>;
@@ -23,9 +26,13 @@ interface Props {
   organiserOptions: VolunteerInfo[];
   editingEvent?: EventInfo;
   editingOrganiser?: VolunteerInfo;
+  editingTicketRequirements?: Ticket[];
+  ticketingContext?: TicketingContext;
   /** Event to clone; prefills settings but not slug or dates */
   cloneSource?: EventInfo;
 }
+
+const ticketsAreEqual = (a: Ticket, b: Ticket): boolean => ticketToString(a) === ticketToString(b);
 
 export default function EventForm({
   onSubmit,
@@ -35,6 +42,8 @@ export default function EventForm({
   organiserOptions,
   editingEvent,
   editingOrganiser,
+  editingTicketRequirements,
+  ticketingContext,
   cloneSource
 }: Props) {
   const t = useTranslations('EventForm');
@@ -43,6 +52,7 @@ export default function EventForm({
   const [endDate, setEndDate] = useState<string>('');
   const today = new Date().toISOString().split('T')[0];
   const minEndDate = startDate?.length ? startDate : today;
+  const [tickets, setTickets] = useState<Ticket[]>(editingTicketRequirements ?? []);
   const defaults = editingEvent ?? cloneSource;
   return (
     <Flex asChild direction="column" align="start" gap="6">
@@ -160,6 +170,31 @@ export default function EventForm({
               </Select.Content>
             </Select.Root>
           </FormField>
+          {ticketingContext && (
+            <FormField
+              name={t('ticketing')}
+              description={t('ticketingDescription')}
+              ariaId="ticketing-label"
+            >
+              <TicketList
+                name="tickets"
+                tickets={tickets}
+                ticketingContext={ticketingContext}
+                onRemove={(ticket) => {
+                  setTickets((old) => old.filter((t) => !ticketsAreEqual(t, ticket)));
+                }}
+              />
+              <TicketPicker
+                ticketingContext={ticketingContext}
+                onSelect={(ticket) => {
+                  const exists = Boolean(tickets.find((t) => ticketsAreEqual(t, ticket)));
+                  if (!exists) {
+                    setTickets((old) => [...old, ticket]);
+                  }
+                }}
+              />
+            </FormField>
+          )}
           <FormField
             name={t('eventLogo')}
             description={t('eventLogoDescription')}

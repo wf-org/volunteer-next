@@ -23,8 +23,11 @@ permissions:
   contents: read
   id-token: write
 
+# AWS Lambda deploy (see README "Deploying to AWS Lambda"). Off unless the repository
+# variable AWS_DEPLOY_ROLE_ARN is set, so forks and Docker-only deployments are unaffected.
 jobs:
   build:
+    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
     # The Lambda functions run on arm64
     runs-on: ubuntu-24.04-arm
     strategy:

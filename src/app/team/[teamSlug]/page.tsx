@@ -1,8 +1,8 @@
 import { inTransaction } from '@/db';
 import metadata from '@/i18n/metadata';
 import { sendUserShiftEmail } from '@/lib/email';
+import { isTicketingEnabled } from '@/lib/environment';
 import { getDeleteShiftAction, getSaveShiftAction } from '@/lib/shifts';
-import { hasValidPretixTicketForEvent, isPretixTicketCheckEnabled } from '@/lib/pretix-ticket';
 import {
   getQualificationsForEvent,
   getQualificationsForUser
@@ -17,6 +17,7 @@ import {
   getShiftSignupCount
 } from '@/service/shift-service';
 import { getTeamBySlug, getTeamsForEvent } from '@/service/team-service';
+import { userHasTicket } from '@/service/ticketing-service';
 import { getVolunteersForShifts } from '@/service/user-service';
 import {
   checkAuthorisation,
@@ -35,7 +36,7 @@ import {
   getPermissionsProfile
 } from '@/utils/permissions';
 import { recordToShiftFilters } from '@/utils/shift-filters';
-import { Card, Flex, Heading, Text } from '@radix-ui/themes';
+import { Flex, Heading } from '@radix-ui/themes';
 import { getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { notFound, unauthorized } from 'next/navigation';
@@ -88,10 +89,8 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
   const hasAccess = await checkAuthorisation(editorRoles, true);
   const isEditable = !hasEventStarted(event) && hasAccess;
   const t = await getTranslations(PAGE_KEY);
-  const ticketChecksEnabled = isPretixTicketCheckEnabled();
-  const userHasValidTicket =
-    !ticketChecksEnabled || (await hasValidPretixTicketForEvent(user.email, event.slug));
   const permissions = getPermissionsProfile(user);
+  const hasTicket = await userHasTicket(user.id, event.id);
   const shiftVolunteers = await getVolunteersForShifts(
     shifts.map((s) => s.id),
     permissions,
@@ -121,10 +120,6 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
     if (!permissions.userId) {
       unauthorized();
     }
-    const hasValidTicket = await hasValidPretixTicketForEvent(user.email, event.slug);
-    if (!hasValidTicket) {
-      throw new Error('Valid event ticket required to sign up for shifts');
-    }
     const shift = await getShiftById(shiftId);
     if (!shift) {
       notFound();
@@ -134,6 +129,10 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
     }
     if (!canViewShift(user, event, shift)) {
       notFound();
+    }
+
+    if (isTicketingEnabled() && !(await userHasTicket(user.id, event.id))) {
+      throw new Error('User does not have a ticket to this event');
     }
 
     if (shift.requirements.length > 0) {
@@ -210,21 +209,6 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
           {t('title')}
         </Heading>
       )}
-      {ticketChecksEnabled && !userHasValidTicket && (
-        <Card
-          style={
-            {
-              '--card-background-color': 'var(--amber-3)',
-              borderColor: 'var(--amber-8)'
-            } as React.CSSProperties
-          }
-        >
-          <Flex direction="column" gap="1">
-            <Text weight="bold">{t('ticketRequiredBannerTitle')}</Text>
-            <Text>{t('ticketRequiredBannerDescription')}</Text>
-          </Flex>
-        </Card>
-      )}
       <ShiftList
         event={event}
         teamId={team.id}
@@ -237,8 +221,9 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
         onSaveShift={isEditable ? onSaveShift : undefined}
         onDeleteShift={isEditable ? onDeleteShift : undefined}
         editableShifts={editableShifts}
-        onSignup={userHasValidTicket ? onSignup : undefined}
+        onSignup={isTicketingEnabled() && !hasTicket ? undefined : onSignup}
         onCancel={onCancel}
+        callout={!hasTicket ? t('needTicket', { eventName: event!.name }) : undefined}
       />
     </Flex>
   );

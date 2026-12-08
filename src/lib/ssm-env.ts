@@ -15,19 +15,21 @@ type Client = Pick<SSMClient, 'send'>;
 
 export async function resolveSsmEnv(
   env: Record<string, string | undefined> = process.env,
-  client: Client = new SSMClient({})
+  client?: Client
 ): Promise<void> {
   const refs = Object.entries(env).flatMap(([key, value]) =>
     value?.startsWith(PREFIX) ? [{ key, name: value.slice(PREFIX.length) }] : []
   );
   if (refs.length === 0) return;
+  // Only created when there is something to resolve, so plain deployments never touch AWS
+  const ssm = client ?? new SSMClient({});
 
   const names = [...new Set(refs.map((ref) => ref.name))];
   const batches = Array.from({ length: Math.ceil(names.length / BATCH_SIZE) }, (_, i) =>
     names.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
   );
   const responses = await Promise.all(
-    batches.map((Names) => client.send(new GetParametersCommand({ Names, WithDecryption: true })))
+    batches.map((Names) => ssm.send(new GetParametersCommand({ Names, WithDecryption: true })))
   );
 
   const values = new Map<string, string>();

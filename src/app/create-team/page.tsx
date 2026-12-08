@@ -10,15 +10,9 @@ import { validateNewTeam } from '@/validator/team-validator';
 import { createTeam } from '@/service/team-service';
 import { getTeamsPath } from '@/utils/path';
 import { hasEventStarted } from '@/utils/date';
+import { envFlag } from '@/lib/environment';
 
 const PAGE_KEY = 'CreateTeamPage';
-
-const parseRequireTeamLead = (value: string | undefined): boolean => {
-  if (!value) {
-    return true;
-  }
-  return value.split(/\s+#/)[0].trim().toLowerCase() === 'true';
-};
 
 const getTeamLeadIds = (data: FormData, requireTeamLead: boolean): string[] => {
   const teamLeadIds = data
@@ -38,7 +32,7 @@ export const generateMetadata = metadata(PAGE_KEY);
 export default async function CreateTeam() {
   const event = await getCurrentEventOrRedirect();
   const defaultContactAddress = process.env.DEFAULT_TEAM_CONTACT_ADDRESS?.trim();
-  const requireTeamLead = parseRequireTeamLead(process.env.REQUIRE_TEAM_LEAD);
+  const requireTeamLead = envFlag(process.env.REQUIRE_TEAM_LEAD, true);
 
   await checkAuthorisation([{ type: 'admin' }, { type: 'organiser', eventId: event.id }]);
   const t = await getTranslations(PAGE_KEY);

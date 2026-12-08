@@ -3,7 +3,6 @@ import { auth } from './auth';
 import { headers } from 'next/headers';
 import { getUser } from './service/user-service';
 import { getEventsById } from './service/event-service';
-import { hasValidPretixTicketForEvent } from './lib/pretix-ticket';
 import {
   currentUser,
   checkAuthorisation,
@@ -42,18 +41,12 @@ jest.mock('./service/event-service', () => ({
   getEventsById: jest.fn()
 }));
 
-jest.mock('./lib/pretix-ticket', () => ({
-  hasValidPretixTicketForEvent: jest.fn()
-}));
-
 const mockGetSession = auth.api.getSession as jest.MockedFunction<typeof auth.api.getSession>;
 const mockHeaders = headers as jest.MockedFunction<typeof headers>;
 const mockRedirect = redirect as jest.MockedFunction<typeof redirect>;
 const mockUnauthorized = unauthorized as jest.MockedFunction<typeof unauthorized>;
 const mockGetUser = getUser as jest.MockedFunction<typeof getUser>;
 const mockGetEventsById = getEventsById as jest.MockedFunction<typeof getEventsById>;
-const mockHasValidPretixTicketForEvent =
-  hasValidPretixTicketForEvent as jest.MockedFunction<typeof hasValidPretixTicketForEvent>;
 
 /**
  * Helper: prime the mocks so that the next call to currentUser() resolves to
@@ -118,7 +111,6 @@ describe('currentUser', () => {
 describe('checkAuthorisation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockHasValidPretixTicketForEvent.mockResolvedValue(true);
     mockHeaders.mockResolvedValue(new Headers());
     mockGetEventsById.mockResolvedValue([] as never);
   });
@@ -146,45 +138,6 @@ describe('checkAuthorisation', () => {
     const result = await checkAuthorisation([{ type: 'admin' }]);
 
     expect(result).toBe(true);
-  });
-
-  it('should allow admin even when ticket check would fail for selected event', async () => {
-    mockUserAs({ roles: [{ type: 'admin' }], email: 'admin@example.org' });
-    mockHeaders.mockResolvedValue(new Headers({ 'x-event-id': 'event-id' }));
-    mockGetEventsById.mockResolvedValueOnce([
-      {
-        id: 'event-id',
-        slug: 'my-event'
-      }
-    ] as never);
-    mockHasValidPretixTicketForEvent.mockResolvedValueOnce(false);
-    const result = await checkAuthorisation([{ type: 'admin' }]);
-
-    expect(result).toBe(true);
-    expect(mockRedirect).not.toHaveBeenCalledWith('/no-events');
-    expect(mockHasValidPretixTicketForEvent).not.toHaveBeenCalled();
-  });
-
-  it('should redirect to no-events when ticket check fails for selected event', async () => {
-    mockUserAs({ roles: [], email: 'volunteer@example.org' });
-    mockHeaders.mockResolvedValue(new Headers({ 'x-event-id': 'event-id' }));
-    mockGetEventsById.mockResolvedValueOnce([
-      {
-        id: 'event-id',
-        slug: 'my-event'
-      }
-    ] as never);
-    mockHasValidPretixTicketForEvent.mockResolvedValueOnce(false);
-    mockRedirect.mockImplementationOnce(() => {
-      throw new Error('Redirected');
-    });
-
-    await expect(checkAuthorisation()).rejects.toThrow('Redirected');
-    expect(mockRedirect).toHaveBeenCalledWith('/no-events');
-    expect(mockHasValidPretixTicketForEvent).toHaveBeenCalledWith(
-      'volunteer@example.org',
-      'my-event'
-    );
   });
 
   it('should call unauthorized if user lacks accepted roles and checkOnly is false', async () => {

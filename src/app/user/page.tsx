@@ -23,6 +23,7 @@ import { getTeamsForEvent } from '@/service/team-service';
 import SendEmailButton from '@/ui/send-email-button';
 import { getNotifyVolunteersAction } from '@/lib/email';
 import ImportVolunteersButton from '@/ui/import-volunteers-button';
+import { isTicketingEnabled } from '@/lib/environment';
 import { getEvents } from '@/service/event-service';
 
 const PAGE_KEY = 'UsersDashboardPage';
@@ -211,7 +212,7 @@ export default async function UsersDashboardPage({ searchParams }: PageProps<'/u
             </NextLink>
           </Button>
         )}
-        {canEdit && <ImportVolunteersButton />}
+        {canEdit && isTicketingEnabled() && <ImportVolunteersButton />}
         <Button variant="soft" asChild>
           <NextLink
             href={getUserApiPath(filters, { format: 'csv' })}

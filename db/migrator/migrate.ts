@@ -37,6 +37,7 @@ export async function migrate({ connectionString, dir, baseline = false, log = c
       'SELECT filename, checksum FROM schema_migrations'
     );
     const applied = new Map(rows.map((r) => [r.filename, r.checksum]));
+    await adoptRenamedScripts(client, files, dir, applied, log);
 
     const ran: string[] = [];
     for (const file of files) {
@@ -73,6 +74,36 @@ export async function migrate({ connectionString, dir, baseline = false, log = c
   } finally {
     // Ending the session releases the advisory lock.
     await client.end();
+  }
+}
+
+// A script renamed after it was applied (e.g. renumbered when merging another fork's
+// migrations) keeps its contents, so its record moves to the new name instead of re-running.
+async function adoptRenamedScripts(
+  client: Client,
+  files: string[],
+  dir: string,
+  applied: Map<string, string | null>,
+  log: (message: string) => void
+) {
+  const current = new Set(files);
+  const orphansByChecksum = new Map<string, string>();
+  for (const [filename, checksum] of applied) {
+    if (!current.has(filename) && checksum) orphansByChecksum.set(checksum, filename);
+  }
+  if (orphansByChecksum.size === 0) return;
+
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = await readFile(path.join(dir, file), 'utf8');
+    const checksum = createHash('sha256').update(sql).digest('hex');
+    const previousName = orphansByChecksum.get(checksum);
+    if (!previousName) continue;
+    await client.query('UPDATE schema_migrations SET filename = $2 WHERE filename = $1', [previousName, file]);
+    applied.delete(previousName);
+    applied.set(file, checksum);
+    orphansByChecksum.delete(checksum);
+    log(`renamed ${previousName} -> ${file}`);
   }
 }
 

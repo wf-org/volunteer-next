@@ -12,15 +12,9 @@ import { usersToVolunteers } from '@/lib/volunteer';
 import { getPermissionsProfile } from '@/utils/permissions';
 import { getCallbackUrl, getTeamsPath } from '@/utils/path';
 import { hasEventStarted } from '@/utils/date';
+import { envFlag } from '@/lib/environment';
 
 const PAGE_KEY = 'UpdateTeamPage';
-
-const parseRequireTeamLead = (value: string | undefined): boolean => {
-  if (!value) {
-    return true;
-  }
-  return value.split(/\s+#/)[0].trim().toLowerCase() === 'true';
-};
 
 const getTeamLeadIds = (data: FormData, requireTeamLead: boolean): string[] => {
   const teamLeadIds = data
@@ -44,7 +38,7 @@ export const generateMetadata = metadata(PAGE_KEY);
 export default async function UpdateTeam({ params, searchParams }: PageProps<'/update-team/[id]'>) {
   const { id } = await params;
   const defaultContactAddress = process.env.DEFAULT_TEAM_CONTACT_ADDRESS?.trim();
-  const requireTeamLead = parseRequireTeamLead(process.env.REQUIRE_TEAM_LEAD);
+  const requireTeamLead = envFlag(process.env.REQUIRE_TEAM_LEAD, true);
   const redirectTo = getCallbackUrl(await searchParams) || getTeamsPath();
   const event = await getCurrentEventOrRedirect();
   const team = id ? await getTeamById(id) : null;
