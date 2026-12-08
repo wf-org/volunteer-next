@@ -1,4 +1,4 @@
-import { isTicketingEnabled } from './environment';
+import { cleanEnvValue, envFlag, isTicketingEnabled } from './environment';
 
 // --- Environment ---------------------------------------------------------------
 
@@ -36,4 +36,37 @@ describe('isTicketingEnabled', () => {
       expect(isTicketingEnabled()).toBe(enabled);
     }
   );
+});
+
+describe('cleanEnvValue', () => {
+  it.each([
+    ['value', 'value'],
+    ['  value  ', 'value'],
+    ['value # a comment', 'value'],
+    ['https://example.org/#anchor', 'https://example.org/#anchor']
+  ])('cleans %p to %p', (value, expected) => {
+    expect(cleanEnvValue(value)).toBe(expected);
+  });
+
+  it.each([[undefined], [''], ['   '], ['   # only a comment']])(
+    'returns undefined for %p',
+    (value) => {
+      expect(cleanEnvValue(value)).toBeUndefined();
+    }
+  );
+});
+
+describe('envFlag', () => {
+  it.each([['true'], ['TRUE'], [' true # on']])('is true for %p', (value) => {
+    expect(envFlag(value, false)).toBe(true);
+  });
+
+  it.each([['false'], ['yes'], ['1']])('is false for %p', (value) => {
+    expect(envFlag(value, true)).toBe(false);
+  });
+
+  it.each([[undefined], [''], ['  ']])('uses the default for %p', (value) => {
+    expect(envFlag(value, true)).toBe(true);
+    expect(envFlag(value, false)).toBe(false);
+  });
 });

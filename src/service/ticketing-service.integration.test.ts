@@ -18,8 +18,12 @@ import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { ticketToString } from '@/utils/ticket';
 import {
+  addEmailTickets,
+  addTickets,
   clearTicketsForOrders,
+  defaultTicketOrganiser,
   removeShiftsForLostTickets,
+  userHasEventTicketSql,
   userHasTicket
 } from './ticketing-service';
 
@@ -51,6 +55,7 @@ describeWithDb('ticket requirements (real Postgres)', () => {
         email text NOT NULL,
         ticket text NOT NULL,
         "orderRef" text NOT NULL,
+        "canceledAt" timestamptz,
         PRIMARY KEY (email, ticket, "orderRef")
       );
       CREATE TEMP TABLE team (id uuid PRIMARY KEY, "eventId" uuid NOT NULL);
@@ -70,6 +75,7 @@ describeWithDb('ticket requirements (real Postgres)', () => {
         "accountId" text NOT NULL,
         ticket text NOT NULL,
         "orderRef" text NOT NULL,
+        "canceledAt" timestamptz,
         PRIMARY KEY ("accountId", ticket, "orderRef")
       );
       CREATE TEMP TABLE ticket_requirement (
@@ -664,6 +670,88 @@ describeWithDb('ticket requirements (real Postgres)', () => {
       expect(left.rows).toEqual([{ orderRef: kept.orderRef }]);
       const leftByEmail = await client.query('SELECT 1 FROM email_ticket');
       expect(leftByEmail.rows).toEqual([]);
+    });
+  });
+
+  describe('canceled tickets', () => {
+    const asPool = () => client as unknown as PoolClient;
+
+    it('do not count as held, and are left out of what clearTicketsForOrders returns', async () => {
+      const event = await addEvent('festival-2026');
+      await addUser('user-1', 'person@example.org');
+      await linkAccount('user-1', 'cust-1');
+      await addTickets([['cust-1', makeTicket(11)]], asPool(), true);
+      await addEmailTickets([['person@example.org', makeTicket(12)]], asPool(), true);
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(false);
+      await expect(clearTicketsForOrders(['org-a/festival-2026/O1'], asPool())).resolves.toEqual({
+        accounts: [],
+        emails: []
+      });
+    });
+
+    it('a held ticket saved again as canceled stays held, and a canceled one saved as held is held again', async () => {
+      const event = await addEvent('festival-2026');
+      await linkAccount('user-1', 'cust-1');
+
+      await addTickets([['cust-1', makeTicket(11)]], asPool());
+      await addTickets([['cust-1', makeTicket(11)]], asPool(), true);
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+
+      await addTickets([['cust-1', makeTicket(12, 'O2')]], asPool(), true);
+      await addTickets([['cust-1', makeTicket(12, 'O2')]], asPool());
+      const res = await client.query(
+        'SELECT "orderRef", "canceledAt" IS NULL AS held FROM account_ticket ORDER BY "orderRef"'
+      );
+      expect(res.rows).toEqual([
+        { orderRef: 'org-a/festival-2026/O1', held: true },
+        { orderRef: 'org-a/festival-2026/O2', held: true }
+      ]);
+    });
+
+    it('saves an order with several positions of the same item for one holder', async () => {
+      const event = await addEvent('festival-2026');
+      await addUser('user-1', 'person@example.org');
+      await linkAccount('user-1', 'cust-1');
+      await addTickets(
+        [
+          ['cust-1', makeTicket(11)],
+          ['cust-1', makeTicket(11)]
+        ],
+        asPool()
+      );
+      await addEmailTickets(
+        [
+          ['person@example.org', makeTicket(12)],
+          ['person@example.org', makeTicket(12)]
+        ],
+        asPool()
+      );
+
+      await expect(userHasTicket('user-1', event)).resolves.toBe(true);
+      const accounts = await client.query('SELECT count(*)::int AS n FROM account_ticket');
+      const emails = await client.query('SELECT count(*)::int AS n FROM email_ticket');
+      expect([accounts.rows[0].n, emails.rows[0].n]).toEqual([1, 1]);
+    });
+
+    it('userHasEventTicketSql tells held and canceled tickets apart', async () => {
+      const event = await addEvent('festival-2026');
+      await addUser('user-1', 'person@example.org');
+      await addUser('user-2', 'other@example.org');
+      await addEmailTickets([['person@example.org', makeTicket(11)]], asPool(), true);
+      await addEmailTickets([['other@example.org', makeTicket(11, 'O2')]], asPool());
+
+      const res = await client.query(
+        `SELECT u.id,
+           ${userHasEventTicketSql('u.id', '$1', '$2')} AS held,
+           ${userHasEventTicketSql('u.id', '$1', '$2', true)} AS canceled
+         FROM "user" u ORDER BY u.id`,
+        [event, defaultTicketOrganiser()]
+      );
+      expect(res.rows).toEqual([
+        { id: 'user-1', held: false, canceled: true },
+        { id: 'user-2', held: true, canceled: false }
+      ]);
     });
   });
 });

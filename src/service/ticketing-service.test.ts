@@ -10,8 +10,8 @@ import {
   getTicketsForUser,
   addEmailTickets,
   clearTicketsForOrders,
-  normaliseTicketEmail,
   userHasTicket,
+  userHasEventTicketSql,
   removeShiftsForLostTickets
 } from './ticketing-service';
 
@@ -286,8 +286,10 @@ describe('addTickets', () => {
   it('inserts a single ticket for an account', async () => {
     await addTickets([['acc-1', volunteer]]);
     const { sql, params } = lastQuery();
-    expect(sql).toContain('INSERT INTO account_ticket ("accountId", "ticket", "orderRef")');
-    expect(params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER]]);
+    expect(sql).toContain(
+      'INSERT INTO account_ticket ("accountId", "ticket", "orderRef", "canceledAt")'
+    );
+    expect(params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER], false]);
   });
 
   it('inserts several tickets for one account in a single statement', async () => {
@@ -295,12 +297,13 @@ describe('addTickets', () => {
       ['acc-1', volunteer],
       ['acc-1', dayPass]
     ]);
-    const { sql, params } = lastQuery();
+    const { params } = lastQuery();
     expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(params).toEqual([
       ['acc-1', 'acc-1'],
       [VOLUNTEER, DAY_PASS],
-      [VOLUNTEER_ORDER, DAY_PASS_ORDER]
+      [VOLUNTEER_ORDER, DAY_PASS_ORDER],
+      false
     ]);
   });
 
@@ -310,12 +313,28 @@ describe('addTickets', () => {
       ['acc-1', dayPass],
       ['acc-2', meetup]
     ]);
-    const { sql, params } = lastQuery();
+    const { params } = lastQuery();
     expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(params).toEqual([
       ['acc-1', 'acc-1', 'acc-2'],
       [VOLUNTEER, DAY_PASS, MEETUP],
-      [VOLUNTEER_ORDER, DAY_PASS_ORDER, MEETUP_ORDER]
+      [VOLUNTEER_ORDER, DAY_PASS_ORDER, MEETUP_ORDER],
+      false
+    ]);
+  });
+
+  it('drops repeated Account+Ticket pairs, as from two positions of one item', async () => {
+    await addTickets([
+      ['acc-1', volunteer],
+      ['acc-1', volunteer],
+      ['acc-1', dayPass]
+    ]);
+    const { params } = lastQuery();
+    expect(params).toEqual([
+      ['acc-1', 'acc-1'],
+      [VOLUNTEER, DAY_PASS],
+      [VOLUNTEER_ORDER, DAY_PASS_ORDER],
+      false
     ]);
   });
 
@@ -331,9 +350,20 @@ describe('addTickets', () => {
     expect(mockTicketToString).toHaveBeenCalledWith(meetup);
   });
 
-  it('ignores tickets that are already saved for the account', async () => {
+  it('marks a held ticket that was saved as canceled as held again', async () => {
     await addTickets([['acc-1', volunteer]]);
-    expect(lastQuery().sql).toContain('ON CONFLICT DO NOTHING');
+    const { sql } = lastQuery();
+    expect(sql).toContain('SELECT *, CASE WHEN $4::boolean THEN now() END');
+    expect(sql).toContain(
+      'ON CONFLICT ("accountId", "ticket", "orderRef") DO UPDATE SET "canceledAt" = NULL'
+    );
+  });
+
+  it('saves canceled tickets with a canceledAt time, and leaves saved tickets alone', async () => {
+    await addTickets([['acc-1', volunteer]], undefined, true);
+    const { sql, params } = lastQuery();
+    expect(params[3]).toBe(true);
+    expect(sql).toContain('ON CONFLICT ("accountId", "ticket", "orderRef") DO NOTHING');
   });
 
   it('uses the pool when no client is given', async () => {
@@ -345,25 +375,13 @@ describe('addTickets', () => {
     const { client, query } = makeClient();
     await addTickets([['acc-1', volunteer]], client);
     expect(query).toHaveBeenCalledTimes(1);
-    expect(lastQuery(query).params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER]]);
+    expect(lastQuery(query).params).toEqual([['acc-1'], [VOLUNTEER], [VOLUNTEER_ORDER], false]);
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('propagates database errors', async () => {
     mockQuery.mockRejectedValueOnce(new Error('insert failed'));
     await expect(addTickets([['acc-1', volunteer]])).rejects.toThrow('insert failed');
-  });
-});
-
-// --- normaliseTicketEmail ------------------------------------------------------------
-
-describe('normaliseTicketEmail', () => {
-  it('trims and lowercases', () => {
-    expect(normaliseTicketEmail('  Person@Example.ORG ')).toBe('person@example.org');
-  });
-
-  it.each([[undefined], [null], [''], ['   ']])('returns null for %p', (value) => {
-    expect(normaliseTicketEmail(value)).toBeNull();
   });
 });
 
@@ -388,13 +406,23 @@ describe('addEmailTickets', () => {
     ]);
     const { sql, params } = lastQuery();
     expect(mockQuery).toHaveBeenCalledTimes(1);
-    expect(sql).toContain('INSERT INTO email_ticket ("email", "ticket", "orderRef")');
-    expect(sql).toContain('ON CONFLICT DO NOTHING');
+    expect(sql).toContain('INSERT INTO email_ticket ("email", "ticket", "orderRef", "canceledAt")');
+    expect(sql).toContain(
+      'ON CONFLICT ("email", "ticket", "orderRef") DO UPDATE SET "canceledAt" = NULL'
+    );
     expect(params).toEqual([
       ['a@example.org', 'b@example.org'],
       [VOLUNTEER, MEETUP],
-      [VOLUNTEER_ORDER, MEETUP_ORDER]
+      [VOLUNTEER_ORDER, MEETUP_ORDER],
+      false
     ]);
+  });
+
+  it('saves canceled tickets with a canceledAt time, and leaves saved tickets alone', async () => {
+    await addEmailTickets([['a@example.org', volunteer]], undefined, true);
+    const { sql, params } = lastQuery();
+    expect(params[3]).toBe(true);
+    expect(sql).toContain('ON CONFLICT ("email", "ticket", "orderRef") DO NOTHING');
   });
 
   it('uses the provided client instead of the pool', async () => {
@@ -435,6 +463,7 @@ describe('clearTicketsForOrders', () => {
     expect(normalise(accountSql)).toContain(
       'DELETE FROM account_ticket WHERE "orderRef" = ANY($1::text[])'
     );
+    expect(normalise(accountSql)).toContain('"canceledAt" IS NULL AS held');
     expect(normalise(emailSql)).toContain(
       'DELETE FROM email_ticket WHERE "orderRef" = ANY($1::text[])'
     );
@@ -443,13 +472,19 @@ describe('clearTicketsForOrders', () => {
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it('returns the removed Holder+Ticket pairs', async () => {
+  it('returns the removed Holder+Ticket pairs that were held, not canceled', async () => {
     mockQuery
       .mockResolvedValueOnce({
-        rows: [{ holder: 'acc-1', ticket: VOLUNTEER, orderRef: VOLUNTEER_ORDER }]
+        rows: [
+          { holder: 'acc-1', ticket: VOLUNTEER, orderRef: VOLUNTEER_ORDER, held: true },
+          { holder: 'acc-2', ticket: DAY_PASS, orderRef: DAY_PASS_ORDER, held: false }
+        ]
       })
       .mockResolvedValueOnce({
-        rows: [{ holder: 'b@example.org', ticket: MEETUP, orderRef: MEETUP_ORDER }]
+        rows: [
+          { holder: 'b@example.org', ticket: MEETUP, orderRef: MEETUP_ORDER, held: true },
+          { holder: 'c@example.org', ticket: MEETUP, orderRef: MEETUP_ORDER, held: false }
+        ]
       });
 
     await expect(clearTicketsForOrders([VOLUNTEER_ORDER, MEETUP_ORDER])).resolves.toEqual({
@@ -539,6 +574,13 @@ describe('getTicketsForUser', () => {
     const { sql } = lastQuery();
     expect(sql).toContain('FROM email_ticket et JOIN "user" u ON et.email = LOWER(TRIM(u.email))');
     expect(sql).toContain('WHERE u.id = $1');
+  });
+
+  it('leaves out canceled tickets', async () => {
+    await getTicketsForUser(USER_ID);
+    const { sql } = lastQuery();
+    expect(sql).toContain('account_ticket."canceledAt" IS NULL');
+    expect(sql).toContain('et."canceledAt" IS NULL');
   });
 
   it('returns an empty array when the user has no tickets', async () => {
@@ -638,8 +680,10 @@ describe('userHasTicket', () => {
       const { sql } = lastQuery();
       expect(sql).toContain('JOIN account_ticket atk ON atk."accountId" = acc."accountId"');
       expect(sql).toContain('JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))');
-      expect(sql).toContain('JOIN held h ON h."userId" = $1');
-      expect(sql).toContain('WHERE e.id = $2');
+      expect(sql).toContain('ut ON ut."userId" = $1');
+      expect(sql).toContain('WHERE ev.id = $2');
+      expect(sql).toContain('WHERE atk."canceledAt" IS NULL');
+      expect(sql).toContain('WHERE et."canceledAt" IS NULL');
       expect(sql).toContain('AS "hasTicket"');
     });
 
@@ -649,9 +693,9 @@ describe('userHasTicket', () => {
       await userHasTicket(USER_ID, EVENT_ID);
 
       const { sql } = lastQuery();
-      expect(sql).toContain('WHERE req."eventId" = e.id AND req.ticket = h.ticket');
-      expect(sql).toContain("ELSE split_part(h.ticket, '/', 3) = e.slug");
-      expect(sql).toContain("($3::text IS NULL OR split_part(h.ticket, '/', 2) = $3::text)");
+      expect(sql).toContain('WHERE req."eventId" = ev.id AND req.ticket = ut.ticket');
+      expect(sql).toContain("ELSE split_part(ut.ticket, '/', 3) = ev.slug");
+      expect(sql).toContain("($3::text IS NULL OR split_part(ut.ticket, '/', 2) = $3::text)");
     });
 
     it.each([{ hasTicket: true }, { hasTicket: false }])(
@@ -674,6 +718,24 @@ describe('userHasTicket', () => {
 
       await expect(userHasTicket(USER_ID, EVENT_ID)).rejects.toThrow('connection lost');
     });
+  });
+});
+
+describe('userHasEventTicketSql', () => {
+  it('checks held tickets by default', () => {
+    const sql = normalise(userHasEventTicketSql('u.id', '$1', '$2'));
+    expect(sql).toMatch(/^EXISTS \(/);
+    expect(sql).toContain('ut ON ut."userId" = u.id');
+    expect(sql).toContain('WHERE ev.id = $1');
+    expect(sql).toContain("($2::text IS NULL OR split_part(ut.ticket, '/', 2) = $2::text)");
+    expect(sql).toContain('"canceledAt" IS NULL');
+    expect(sql).not.toContain('IS NOT NULL');
+  });
+
+  it('checks canceled tickets when asked', () => {
+    const sql = normalise(userHasEventTicketSql('u.id', '$1', '$2', true));
+    expect(sql).toContain('WHERE atk."canceledAt" IS NOT NULL');
+    expect(sql).toContain('WHERE et."canceledAt" IS NOT NULL');
   });
 });
 
@@ -800,6 +862,7 @@ describe('removeShiftsForLostTickets', () => {
       expect(sql).toContain('AND NOT EXISTS (');
       expect(sql).toContain('JOIN held h ON h."userId" = a."userId"');
       expect(sql).toContain('JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))');
+      expect(sql).toContain('WHERE et."canceledAt" IS NULL');
       expect(sql).toContain('WHERE e2.id = a."eventId"');
       expect(sql).toContain('WHERE req."eventId" = e2.id AND req.ticket = h.ticket');
     });

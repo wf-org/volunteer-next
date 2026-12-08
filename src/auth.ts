@@ -20,6 +20,7 @@ import {
 } from '@/lib/login-security';
 import { addRoleToUsers, getRoleCount } from './service/user-service';
 import { cookies } from 'next/headers';
+import { normaliseEmail, normaliseOptionalEmail } from './utils/email';
 
 /** oauth = Pretix/OAuth provider, credentials = email/password. Defaults to oauth. */
 export const AUTH_MODE = (process.env.AUTH_MODE ?? 'oauth') as 'oauth' | 'credentials';
@@ -29,7 +30,7 @@ const oauthAdminEmails = Array.from(
   new Set(
     (process.env.OAUTH_ADMIN_EMAILS ?? process.env.OAUTH_ADMIN_EMAIL ?? '')
       .split(',')
-      .map((email) => email.trim().toLowerCase())
+      .map(normaliseEmail)
       .filter(Boolean)
   )
 );
@@ -40,7 +41,7 @@ const isOAuthConfigComplete =
   process.env.OAUTH_DISCOVERY_URL;
 
 const isConfiguredOauthAdmin = (email: string | undefined | null): boolean => {
-  const normalised = email?.trim().toLowerCase();
+  const normalised = normaliseOptionalEmail(email);
   if (!normalised) {
     return false;
   }

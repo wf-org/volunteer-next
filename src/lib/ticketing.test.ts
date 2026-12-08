@@ -6,9 +6,15 @@ import {
   clearTicketsForOrders,
   saveTicketSyncHistory,
   removeShiftsForLostTickets,
-  getLastSuccessfulSync
+  getLastSuccessfulSync,
+  getTicketRequirementsForEvent
 } from '@/service/ticketing-service';
-import { syncTickets, syncTicketsForOrders } from './ticketing';
+import {
+  getOrderPositionTickets,
+  syncEventTicketHolders,
+  syncTickets,
+  syncTicketsForOrders
+} from './ticketing';
 
 // --- Mocks -----------------------------------------------------------------
 
@@ -27,7 +33,8 @@ jest.mock('@/service/ticketing-service', () => ({
   clearTicketsForOrders: jest.fn(),
   saveTicketSyncHistory: jest.fn(),
   removeShiftsForLostTickets: jest.fn(),
-  getLastSuccessfulSync: jest.fn()
+  getLastSuccessfulSync: jest.fn(),
+  getTicketRequirementsForEvent: jest.fn()
 }));
 
 const mockInTransaction = inTransaction as unknown as jest.Mock;
@@ -40,6 +47,7 @@ const mockClearTicketsForOrders = clearTicketsForOrders as unknown as jest.Mock;
 const mockSaveHistory = saveTicketSyncHistory as unknown as jest.Mock;
 const mockRemoveShiftsForLostTickets = removeShiftsForLostTickets as unknown as jest.Mock;
 const mockGetLastSuccessfulSync = getLastSuccessfulSync as unknown as jest.Mock;
+const mockGetTicketRequirementsForEvent = getTicketRequirementsForEvent as unknown as jest.Mock;
 
 // --- Environment ---------------------------------------------------------------
 
@@ -109,11 +117,21 @@ const setupPretix = (ordersByOrganiser: Record<string, unknown[]>) => {
   }));
 };
 
-/** Every [account, ticket] pair that was passed to addTickets. */
-const savedTickets = (): [AccountId, Ticket][] => mockAddTickets.mock.calls[0]?.[0] ?? [];
+/** The pairs passed to a mocked add function, held (third argument not true) or canceled. */
+const pairsAdded = <T>(mock: jest.Mock, canceled: boolean): [T, Ticket][] =>
+  mock.mock.calls.filter((call) => (call[2] === true) === canceled).flatMap((call) => call[0]);
 
-/** Every [email, ticket] pair that was passed to addEmailTickets. */
-const savedEmailTickets = (): [string, Ticket][] => mockAddEmailTickets.mock.calls[0]?.[0] ?? [];
+/** Every held [account, ticket] pair that was passed to addTickets. */
+const savedTickets = () => pairsAdded<AccountId>(mockAddTickets, false);
+
+/** Every held [email, ticket] pair that was passed to addEmailTickets. */
+const savedEmailTickets = () => pairsAdded<string>(mockAddEmailTickets, false);
+
+/** Every canceled [account, ticket] pair that was passed to addTickets. */
+const canceledTickets = () => pairsAdded<AccountId>(mockAddTickets, true);
+
+/** Every canceled [email, ticket] pair that was passed to addEmailTickets. */
+const canceledEmailTickets = () => pairsAdded<string>(mockAddEmailTickets, true);
 
 /** The orders' tickets as they were before the sync, returned by clearTicketsForOrders. */
 const previouslyHeld = (
@@ -139,6 +157,7 @@ beforeEach(() => {
   mockRemoveShiftsForLostTickets.mockResolvedValue([]);
   mockSaveHistory.mockResolvedValue(undefined);
   mockGetLastSuccessfulSync.mockResolvedValue({});
+  mockGetTicketRequirementsForEvent.mockResolvedValue([]);
 });
 
 afterAll(() => {
@@ -505,17 +524,38 @@ describe('syncTicketsForOrders', () => {
       ]);
     });
 
-    it.each([['n'], ['e'], ['c']])(
-      'creates no tickets for orders with status "%s"',
-      async (status) => {
-        await syncTicketsForOrders(forOrganiser('org-a', makeOrder({ status })));
+    it.each([['n'], ['e']])('creates no tickets for orders with status "%s"', async (status) => {
+      await syncTicketsForOrders(forOrganiser('org-a', makeOrder({ status })));
 
-        expect(savedTickets()).toEqual([]);
-        expect(savedEmailTickets()).toEqual([]);
-      }
-    );
+      expect(savedTickets()).toEqual([]);
+      expect(savedEmailTickets()).toEqual([]);
+      expect(canceledTickets()).toEqual([]);
+      expect(canceledEmailTickets()).toEqual([]);
+    });
 
-    it('skips canceled positions of a paid order', async () => {
+    it('saves the tickets of a canceled order as canceled, not held', async () => {
+      await syncTicketsForOrders(
+        forOrganiser(
+          'org-a',
+          canceledOrder({
+            positions: [
+              { id: 1, item: 11, canceled: false },
+              { id: 2, item: 12, canceled: false, attendee_email: 'a@example.org' }
+            ]
+          })
+        )
+      );
+
+      expect(savedTickets()).toEqual([]);
+      expect(savedEmailTickets()).toEqual([]);
+      expect(canceledTickets()).toEqual([['cust-1', makeTicket('org-a', 'festival-2026', 11)]]);
+      expect(canceledEmailTickets()).toEqual([
+        ['a@example.org', makeTicket('org-a', 'festival-2026', 12)]
+      ]);
+      expect(mockAddTickets).toHaveBeenCalledWith(expect.any(Array), client, true);
+    });
+
+    it('saves canceled positions of a paid order as canceled', async () => {
       await syncTicketsForOrders(
         forOrganiser(
           'org-a',
@@ -530,6 +570,9 @@ describe('syncTicketsForOrders', () => {
 
       expect(savedTickets()).toEqual([['cust-1', makeTicket('org-a', 'festival-2026', 11)]]);
       expect(savedEmailTickets()).toEqual([]);
+      expect(canceledEmailTickets()).toEqual([
+        ['gone@example.org', makeTicket('org-a', 'festival-2026', 12)]
+      ]);
     });
   });
 
@@ -675,6 +718,153 @@ describe('syncTicketsForOrders', () => {
       mockInTransaction.mockRejectedValue(error);
 
       await expect(syncTicketsForOrders(forOrganiser('org-a', makeOrder()))).rejects.toBe(error);
+    });
+  });
+});
+
+// --- getOrderPositionTickets ---------------------------------------------------------
+
+describe('getOrderPositionTickets', () => {
+  const asOrder = (order: Record<string, unknown>) => order as unknown as PretixOrder;
+
+  it.each([['n'], ['e']])('returns nothing for an order with status "%s"', (status) => {
+    expect(getOrderPositionTickets(asOrder(makeOrder({ status })), 'org-a')).toEqual([]);
+  });
+
+  it('returns one entry per position, with normalised emails and a trimmed name', () => {
+    const order = makeOrder({
+      email: ' Buyer@Example.org ',
+      positions: [
+        { id: 1, item: 11, canceled: false, attendee_email: 'A@Example.org', attendee_name: ' A ' },
+        { id: 2, item: 12, canceled: true, attendee_email: null, attendee_name: '  ' }
+      ]
+    });
+
+    expect(getOrderPositionTickets(asOrder(order), 'org-a')).toEqual([
+      {
+        ticket: makeTicket('org-a', 'festival-2026', 11),
+        attendeeEmail: 'a@example.org',
+        attendeeName: 'A',
+        customer: 'cust-1',
+        orderEmail: 'buyer@example.org',
+        canceled: false
+      },
+      {
+        ticket: makeTicket('org-a', 'festival-2026', 12),
+        attendeeEmail: null,
+        attendeeName: undefined,
+        customer: 'cust-1',
+        orderEmail: 'buyer@example.org',
+        canceled: true
+      }
+    ]);
+  });
+
+  it('marks every position of a canceled order as canceled', () => {
+    const entries = getOrderPositionTickets(asOrder(canceledOrder()), 'org-a');
+    expect(entries.map((entry) => entry.canceled)).toEqual([true]);
+  });
+});
+
+// --- syncEventTicketHolders -------------------------------------------------------------
+
+describe('syncEventTicketHolders', () => {
+  const EVENT = { id: 'event-1', slug: 'festival-2026' };
+
+  const ordersFor = (orders: unknown[]) =>
+    mockGetOrders.mockResolvedValue({ data: orders, timestamp: '1900-01-01T00:00:00Z' });
+
+  it('looks up the event’s slug at PRETIX_ORGANISER when the event has no requirements', async () => {
+    setEnv('PRETIX_ORGANISER', 'org-a');
+    ordersFor([]);
+
+    await syncEventTicketHolders(EVENT);
+
+    expect(mockGetOrganisers).not.toHaveBeenCalled();
+    expect(mockGetOrders).toHaveBeenCalledTimes(1);
+    expect(mockGetOrders).toHaveBeenCalledWith({ organiser: 'org-a', event: 'festival-2026' });
+  });
+
+  it('looks up the event’s slug at every organiser, ignoring those without it, when PRETIX_ORGANISER is unset', async () => {
+    mockGetOrganisers.mockResolvedValue([
+      { slug: 'org-a', name: 'A' },
+      { slug: 'org-b', name: 'B' }
+    ]);
+    mockGetOrders.mockImplementation(async ({ organiser }) => {
+      if (organiser === 'org-b') {
+        throw new Error('Pretix request failed: 404 Not Found');
+      }
+      return { data: [makeOrder({ email: 'buyer@example.org' })] };
+    });
+
+    await expect(syncEventTicketHolders(EVENT)).resolves.toEqual({
+      holders: [{ email: 'buyer@example.org', name: undefined }],
+      canceledEmails: []
+    });
+  });
+
+  it('fetches each required organiser and event once, and keeps only the required tickets', async () => {
+    mockGetTicketRequirementsForEvent.mockResolvedValue([
+      { provider: 'pretix', organiser: 'org-a', event: 'other', id: 11 },
+      { provider: 'pretix', organiser: 'org-a', event: 'other', id: 13 }
+    ]);
+    ordersFor([
+      makeOrder({
+        event: 'other',
+        positions: [
+          { id: 1, item: 11, canceled: false, attendee_email: 'yes@example.org' },
+          { id: 2, item: 12, canceled: false, attendee_email: 'no@example.org' }
+        ]
+      })
+    ]);
+
+    const { holders } = await syncEventTicketHolders(EVENT);
+
+    expect(mockGetOrders).toHaveBeenCalledTimes(1);
+    expect(mockGetOrders).toHaveBeenCalledWith({ organiser: 'org-a', event: 'other' });
+    expect(holders).toEqual([{ email: 'yes@example.org', name: undefined }]);
+  });
+
+  it('throws a 404 when the event has requirements', async () => {
+    mockGetTicketRequirementsForEvent.mockResolvedValue([
+      { provider: 'pretix', organiser: 'org-a', event: 'gone', id: 11 }
+    ]);
+    mockGetOrders.mockRejectedValue(new Error('Pretix request failed: 404 Not Found'));
+
+    await expect(syncEventTicketHolders(EVENT)).rejects.toThrow('404');
+  });
+
+  it('refreshes the fetched orders’ tickets', async () => {
+    setEnv('PRETIX_ORGANISER', 'org-a');
+    ordersFor([makeOrder()]);
+
+    await syncEventTicketHolders(EVENT);
+
+    expect(mockClearTicketsForOrders).toHaveBeenCalledWith(['org-a/festival-2026/ABC12'], client);
+    expect(savedTickets()).toEqual([['cust-1', makeTicket('org-a', 'festival-2026', 11)]]);
+  });
+
+  it('uses the attendee email, then the order email, and reports those with only canceled tickets', async () => {
+    setEnv('PRETIX_ORGANISER', 'org-a');
+    ordersFor([
+      makeOrder({
+        code: 'A',
+        email: 'buyer@example.org',
+        positions: [
+          { id: 1, item: 11, canceled: false, attendee_email: 'A@example.org', attendee_name: 'A' },
+          { id: 2, item: 11, canceled: false }
+        ]
+      }),
+      canceledOrder({ code: 'B', email: 'gone@example.org' }),
+      canceledOrder({ code: 'C', email: 'buyer@example.org' })
+    ]);
+
+    await expect(syncEventTicketHolders(EVENT)).resolves.toEqual({
+      holders: [
+        { email: 'a@example.org', name: 'A' },
+        { email: 'buyer@example.org', name: undefined }
+      ],
+      canceledEmails: ['gone@example.org']
     });
   });
 });

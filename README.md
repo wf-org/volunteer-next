@@ -55,17 +55,6 @@ Sideburn uses its Pretix instance as the authentication provider for volunteerin
 
 Optional: to seed admin users when OAuth is enabled, set `OAUTH_ADMIN_EMAILS` to a comma-separated list of email addresses (for example: `admin@example.org,ops@example.org`). On startup, existing matching users will be granted the admin role, and matching users will also be granted admin when they sign in via OAuth.
 
-### Importing volunteers from Pretix
-
-To import an event's Pretix attendees as volunteers:
-
-1. Set `PRETIX_API_TOKEN` to a Pretix API token that can read orders.
-2. Ensure each event's slug in this app matches the Pretix event slug.
-3. Optionally set `PRETIX_ORGANIZER` and `PRETIX_API_BASE_URL`.
-4. Optional strict filtering: set `PRETIX_REQUIRED_ITEM_IDS` to a comma-separated list of Pretix item IDs that should count as valid tickets (for example: `123,456`).
-
-By default, organizer slug and API base URL are inferred from `OAUTH_DISCOVERY_URL`.
-
 ## Ticketing integration with Pretix
 
 When using Pretix as an auth provider, volunteering can be restricted to ticket-holders. Enabling this requires the following environment:
@@ -86,6 +75,10 @@ PRETIX_ORGANISER=<Your Pretix Organiser here>
 Each ticket belongs to its attendee email in Pretix, matched to the volunteer with that email; a ticket without an attendee email belongs to the Pretix customer account that placed the order.
 
 By default, an event accepts any ticket (any item) for the Pretix event with the same slug, from `PRETIX_ORGANISER` (or any organiser, if unset). To accept only specific tickets, connect them in the event's settings.
+
+### Importing volunteers from Pretix
+
+With ticketing enabled, admins can use "Import volunteers from Pretix" on the volunteers page to create volunteer accounts for everyone holding a ticket the current event accepts, by attendee email (or the order's email when a ticket has none). It also refreshes those orders' tickets. People whose tickets were all cancelled can be found with the "Cancelled Pretix ticket" filter.
 
 ## Production
 

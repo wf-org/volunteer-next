@@ -6,6 +6,7 @@
  */
 
 import { checkRateLimit } from './rate-limit';
+import { normaliseEmail as normalizeEmail } from '@/utils/email';
 
 const LOCKOUT_THRESHOLD = process.env.LOCKOUT_THRESHOLD
   ? parseInt(process.env.LOCKOUT_THRESHOLD)
@@ -34,10 +35,6 @@ function pruneLockouts() {
   for (const [key, v] of lockoutByEmail.entries()) {
     if (v.lockedUntil <= now) lockoutByEmail.delete(key);
   }
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
 }
 
 /**

@@ -45,6 +45,7 @@ interface PretixOrderPosition {
   canceled: boolean;
   item: number;
   attendee_email?: string | null;
+  attendee_name?: string | null;
 }
 
 interface PretixOrder {
@@ -52,6 +53,7 @@ interface PretixOrder {
   event: string;
   status: 'n' | 'p' | 'e' | 'c';
   customer: string | null;
+  email?: string | null;
   positions: PretixOrderPosition[];
 }
 

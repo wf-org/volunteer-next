@@ -91,38 +91,48 @@ export const removeTicketRequirementsFromEvent = async (
   );
 };
 
-/** Splits Holder+Ticket pairs into parallel arrays, for unnest() */
+/**
+ * Splits Holder+Ticket pairs into parallel arrays, for unnest(), without duplicates: an order
+ * can have several positions of the same item for one holder, and ON CONFLICT DO UPDATE
+ * rejects a row proposed twice in one INSERT
+ */
 const getHolderTicketParams = (holderTickets: [string, OrderedTicket][]) => {
   const holdersParam: string[] = [];
   const ticketsParam: TicketString[] = [];
   const orderRefsParam: string[] = [];
+  const seen = new Set<string>();
   for (const [holder, ticket] of holderTickets) {
+    const ticketString = ticketToString(ticket);
+    const key = `${holder}|${ticketString}|${ticket.orderRef}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
     holdersParam.push(holder);
-    ticketsParam.push(ticketToString(ticket));
+    ticketsParam.push(ticketString);
     orderRefsParam.push(ticket.orderRef);
   }
   return { holdersParam, ticketsParam, orderRefsParam };
 };
 
 /**
- * Normalises an email for storing and matching tickets held by email
- * @param email The email to normalise
- * @returns The trimmed, lowercased email, or null if there is none
+ * SQL for the end of a ticket INSERT. Active tickets replace a canceled record of the same
+ * ticket; canceled ones never replace an active one.
  */
-export const normaliseTicketEmail = (email: string | null | undefined): string | null => {
-  const normalised = email?.trim().toLowerCase();
-  return normalised ? normalised : null;
-};
+const onTicketConflictSql = (canceled: boolean) =>
+  canceled ? 'ON CONFLICT DO NOTHING' : 'ON CONFLICT DO UPDATE SET "canceledAt" = NULL';
 
 /**
  * Saves tickets to the database, by accountId
  * @param accountTickets list of Account+Ticket pairs to add
  * @param client Optional PoolClient for transactions
+ * @param canceled Whether to record the tickets as canceled rather than held
  * @returns Promise<void>
  */
 export const addTickets = async (
   accountTickets: [AccountId, OrderedTicket][],
-  client?: PoolClient
+  client?: PoolClient,
+  canceled = false
 ) => {
   if (!isTicketingEnabled()) {
     return;
@@ -136,11 +146,12 @@ export const addTickets = async (
 
   await db.query(
     `
-    INSERT INTO account_ticket ("accountId", "ticket", "orderRef")
-    SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
-    ON CONFLICT DO NOTHING
+    INSERT INTO account_ticket ("accountId", "ticket", "orderRef", "canceledAt")
+    SELECT *, CASE WHEN $4::boolean THEN now() END
+    FROM unnest($1::text[], $2::text[], $3::text[])
+    ${onTicketConflictSql(canceled).replace('ON CONFLICT', 'ON CONFLICT ("accountId", "ticket", "orderRef")')}
     `,
-    [holdersParam, ticketsParam, orderRefsParam]
+    [holdersParam, ticketsParam, orderRefsParam, canceled]
   );
 };
 
@@ -148,11 +159,13 @@ export const addTickets = async (
  * Saves tickets to the database, by attendee email
  * @param emailTickets list of Email+Ticket pairs to add. Emails must be normalised.
  * @param client Optional PoolClient for transactions
+ * @param canceled Whether to record the tickets as canceled rather than held
  * @returns Promise<void>
  */
 export const addEmailTickets = async (
   emailTickets: [string, OrderedTicket][],
-  client?: PoolClient
+  client?: PoolClient,
+  canceled = false
 ) => {
   if (!isTicketingEnabled()) {
     return;
@@ -166,19 +179,20 @@ export const addEmailTickets = async (
 
   await db.query(
     `
-    INSERT INTO email_ticket ("email", "ticket", "orderRef")
-    SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
-    ON CONFLICT DO NOTHING
+    INSERT INTO email_ticket ("email", "ticket", "orderRef", "canceledAt")
+    SELECT *, CASE WHEN $4::boolean THEN now() END
+    FROM unnest($1::text[], $2::text[], $3::text[])
+    ${onTicketConflictSql(canceled).replace('ON CONFLICT', 'ON CONFLICT ("email", "ticket", "orderRef")')}
     `,
-    [holdersParam, ticketsParam, orderRefsParam]
+    [holdersParam, ticketsParam, orderRefsParam, canceled]
   );
 };
 
 /**
- * Removes every ticket of the given orders, from both accounts and emails
+ * Removes every ticket of the given orders, held or canceled, from both accounts and emails
  * @param orderRefs The orders whose tickets to remove
  * @param client Optional PoolClient for transactions
- * @returns The Account+Ticket and Email+Ticket pairs that were removed
+ * @returns The Account+Ticket and Email+Ticket pairs that were held (not canceled) before
  */
 export const clearTicketsForOrders = async (
   orderRefs: string[],
@@ -188,16 +202,19 @@ export const clearTicketsForOrders = async (
     return { accounts: [], emails: [] };
   }
   const db = client || pool;
-  const toPairs = (rows: { holder: string; ticket: TicketString; orderRef: string }[]) =>
-    rows.map<[string, OrderedTicket]>((row) => [
-      row.holder,
-      { ...ticketFromString(row.ticket), orderRef: row.orderRef }
-    ]);
+  const toPairs = (
+    rows: { holder: string; ticket: TicketString; orderRef: string; held: boolean }[]
+  ) =>
+    rows
+      .filter((row) => row.held)
+      .map<
+        [string, OrderedTicket]
+      >((row) => [row.holder, { ...ticketFromString(row.ticket), orderRef: row.orderRef }]);
   const accounts = await db.query(
     `
     DELETE FROM account_ticket
     WHERE "orderRef" = ANY($1::text[])
-    RETURNING "accountId" AS holder, "ticket", "orderRef"
+    RETURNING "accountId" AS holder, "ticket", "orderRef", "canceledAt" IS NULL AS held
     `,
     [orderRefs]
   );
@@ -205,7 +222,7 @@ export const clearTicketsForOrders = async (
     `
     DELETE FROM email_ticket
     WHERE "orderRef" = ANY($1::text[])
-    RETURNING "email" AS holder, "ticket", "orderRef"
+    RETURNING "email" AS holder, "ticket", "orderRef", "canceledAt" IS NULL AS held
     `,
     [orderRefs]
   );
@@ -290,12 +307,12 @@ export const getTicketsForUser = async (userId: UserId): Promise<Ticket[]> => {
     SELECT ticket, "orderRef"
     FROM account_ticket
     JOIN account ON account_ticket."accountId" = account."accountId"
-    WHERE account."userId" = $1
+    WHERE account."userId" = $1 AND account_ticket."canceledAt" IS NULL
     UNION
     SELECT et.ticket, et."orderRef"
     FROM email_ticket et
     JOIN "user" u ON et.email = LOWER(TRIM(u.email))
-    WHERE u.id = $1
+    WHERE u.id = $1 AND et."canceledAt" IS NULL
     `,
     [userId]
   );
@@ -305,7 +322,7 @@ export const getTicketsForUser = async (userId: UserId): Promise<Ticket[]> => {
 /**
  * The organiser that an event's default ticket requirement is scoped to, or null for any
  */
-const defaultTicketOrganiser = (): TicketOrganiser | null =>
+export const defaultTicketOrganiser = (): TicketOrganiser | null =>
   process.env.PRETIX_ORGANISER?.trim() || null;
 
 /**
@@ -329,17 +346,43 @@ const ticketMeetsEventSql = (ticket: string, event: string, organiserParam: stri
   END`;
 
 /**
- * SQL for every ticket each user holds, as ("userId", ticket): through their linked accounts,
- * and by attendee email.
+ * SQL for every ticket each user holds (or, with canceled, once held), as ("userId", ticket):
+ * through their linked accounts, and by attendee email.
  */
-const USER_TICKETS_SQL = `
+const userTicketsSql = (canceled = false) => {
+  const state = canceled ? 'IS NOT NULL' : 'IS NULL';
+  return `
   SELECT acc."userId", atk.ticket
   FROM account acc
   JOIN account_ticket atk ON atk."accountId" = acc."accountId"
+  WHERE atk."canceledAt" ${state}
   UNION ALL
   SELECT u.id AS "userId", et.ticket
   FROM "user" u
-  JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))`;
+  JOIN email_ticket et ON et.email = LOWER(TRIM(u.email))
+  WHERE et."canceledAt" ${state}`;
+};
+
+/**
+ * SQL condition: does the user hold a ticket that meets the event's requirements?
+ * See ticketMeetsEventSql for what an event accepts.
+ * @param user SQL expression for the UserId
+ * @param eventIdParam Placeholder of the EventId parameter, e.g. '$2'
+ * @param organiserParam Placeholder of the default organiser parameter (defaultTicketOrganiser)
+ * @param canceled Check for canceled tickets instead of held ones
+ */
+export const userHasEventTicketSql = (
+  user: string,
+  eventIdParam: string,
+  organiserParam: string,
+  canceled = false
+) => `
+  EXISTS (
+    SELECT 1
+    FROM event ev
+    JOIN (${userTicketsSql(canceled)}) ut ON ut."userId" = ${user}
+    WHERE ev.id = ${eventIdParam} AND ${ticketMeetsEventSql('ut.ticket', 'ev', organiserParam)}
+  )`;
 
 /**
  * Returns whether or not a user has a ticket to an event
@@ -354,13 +397,7 @@ export const userHasTicket = cache(async (userId: UserId, eventId: EventId): Pro
   }
   const res = await pool.query(
     `
-    WITH held AS (${USER_TICKETS_SQL})
-    SELECT EXISTS (
-      SELECT 1
-      FROM event e
-      JOIN held h ON h."userId" = $1
-      WHERE e.id = $2 AND ${ticketMeetsEventSql('h.ticket', 'e', '$3')}
-    ) AS "hasTicket"
+    SELECT ${userHasEventTicketSql('$1', '$2', '$3')} AS "hasTicket"
     `,
     [userId, eventId, defaultTicketOrganiser()]
   );
@@ -404,7 +441,7 @@ export const removeShiftsForLostTickets = async (
       FROM canceled c
       JOIN event e ON ${ticketMeetsEventSql('c.ticket', 'e', '$4')}
     ),
-    held AS (${USER_TICKETS_SQL})
+    held AS (${userTicketsSql()})
     DELETE FROM shift_volunteer sv
     USING affected a, shift s, team t
     WHERE sv.user_id = a."userId"

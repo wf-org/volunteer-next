@@ -34,13 +34,6 @@ PRETIX_HOST=https://tickets.wildfireretreat.org
 PRETIX_API_KEY=ssm:/volunteer-next/PRETIX_API_TOKEN
 PRETIX_ORGANISER=saf
 
-# Pretix volunteer import
-PRETIX_API_TOKEN=ssm:/volunteer-next/PRETIX_API_TOKEN
-#PRETIX_ORGANIZER=<Pretix organizer slug; defaults to first path segment of OAUTH_DISCOVERY_URL>
-PRETIX_API_BASE_URL=https://tickets.wildfireretreat.org
-# PRETIX_REQUIRED_ITEM_IDS takes numeric Pretix item IDs (e.g. 123,456); unset imports every paid ticket
-#PRETIX_REQUIRED_ITEM_IDS=
-
 # Postgres configuration
 # Full connection string (use for Neon; overrides individual vars below)
 # POSTGRES_URL=postgresql://volunteer-next:volunteer-next@localhost:5432/volunteer-next?sslMode=allow

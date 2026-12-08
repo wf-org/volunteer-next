@@ -6,6 +6,9 @@
  * https://docs.pretalx.org/api/resources/
  */
 
+import { cleanEnvValue } from '@/lib/environment';
+import { normaliseOptionalEmail as normaliseEmail } from '@/utils/email';
+
 type PretalxConfig = {
   apiBaseUrl: string;
   apiToken: string;
@@ -48,19 +51,6 @@ export type PretalxSession = {
 };
 
 export type ShiftTiming = Pick<ShiftInfo, 'eventDay' | 'startTime' | 'durationHours'>;
-
-const cleanEnvValue = (value: string | undefined): string | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  const cleaned = value.split(/\s+#/)[0].trim();
-  return cleaned.length > 0 ? cleaned : undefined;
-};
-
-const normaliseEmail = (email: string | undefined | null): string | null => {
-  const normalised = email?.trim().toLowerCase();
-  return normalised ? normalised : null;
-};
 
 const toPlainString = (value: MultiLanguageString): string | undefined => {
   if (!value) {
