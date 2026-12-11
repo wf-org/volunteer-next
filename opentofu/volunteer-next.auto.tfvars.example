@@ -1,0 +1,27 @@
+aws_region      = "us-east-1"
+project    = "volunteer-next"
+domain_name     = "volunteer.example.org"
+route53_zone_name = "example.org"
+
+# Versions
+image_tag           = "latest"
+lambda_architecture = "arm64"
+
+# Sizing (Lambda memory in MB; CPU scales with it)
+web_memory    = 1024
+worker_memory = 512
+
+# EventBridge Scheduler expressions: hourly, in the same minute so Neon wakes
+# once. Web also starts the mailer when it queues mail.
+mailer_schedule         = "cron(0 * * * ? *)"
+upload_cleaner_schedule = "cron(0 * * * ? *)"
+
+# Must be an address in the shared stack's ses_domain. App settings and
+# secrets (OAuth, pretix, Turnstile, ...) are set by the app repository.
+smtp_from   = "noreply@example.org"
+ses_enabled = true
+
+# Database: a Neon project created by this stack (export NEON_API_KEY).
+# neon_org_id       = "org-example-123456"
+# postgres_db_name  = "volunteer"
+# postgres_username = "volunteer"

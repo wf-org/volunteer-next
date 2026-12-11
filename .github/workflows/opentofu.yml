@@ -1,0 +1,195 @@
+name: OpenTofu
+
+# Plans opentofu/ on pull requests to main and writes the plan at the bottom of
+# the pull request description; applies on push to main (merge).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'opentofu/**'
+      - '.tool-versions'
+      - '.github/workflows/opentofu.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'opentofu/**'
+      - '.tool-versions'
+      - '.github/workflows/opentofu.yml'
+  workflow_dispatch:
+
+# One run at a time against the state; never cancel an apply midway.
+concurrency:
+  group: opentofu-state
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+  NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+  # The github provider writes repository variables (github.tf): needs admin.
+  GITHUB_TOKEN: ${{ secrets.TOFU_GITHUB_TOKEN }}
+
+defaults:
+  run:
+    working-directory: opentofu
+
+jobs:
+  plan:
+    # Fork pull requests get no secrets or OIDC token, so skip them.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The checkout's token can't read wf-org/infra; keep it out of git's config.
+          persist-credentials: false
+
+      - name: OpenTofu version
+        id: version
+        working-directory: .
+        run: echo "tofu=$(awk '$1 == "opentofu" {print $2}' .tool-versions)" >> "$GITHUB_OUTPUT"
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ steps.version.outputs.tofu }}
+          tofu_wrapper: false
+
+      # Modules come from the private wf-org/infra repository.
+      - name: Git access to wf-org/infra
+        env:
+          TOKEN: ${{ secrets.TOFU_GITHUB_TOKEN }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com/wf-org/infra".insteadOf "https://github.com/wf-org/infra"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.TOFU_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Format
+        id: fmt
+        run: tofu fmt -check -recursive -diff
+        continue-on-error: true
+
+      - run: tofu init
+
+      - name: Validate
+        id: validate
+        run: tofu validate -no-color
+        continue-on-error: true
+
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          tofu plan -no-color -lock-timeout=5m -out=tfplan > "$RUNNER_TEMP/plan.txt" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+        continue-on-error: true
+
+      - name: Write plan to the pull request description
+        uses: actions/github-script@v9
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          VALIDATE: ${{ steps.validate.outcome }}
+          PLAN: ${{ steps.plan.outcome }}
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const start = '<!-- tofu-plan:start -->';
+            const end = '<!-- tofu-plan:end -->';
+
+            let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+            // Drop the refresh noise; keep from the first change or summary.
+            const i = plan.search(/^(OpenTofu used|OpenTofu will perform|No changes\.|Error:)/m);
+            if (i > 0) plan = plan.slice(i);
+            // Pull request bodies are limited to 65536 characters.
+            const max = 50000;
+            if (plan.length > max) plan = plan.slice(0, max) + '\n\n… truncated; see the workflow log.';
+
+            const summary = (plan.match(/^(Plan: .*|No changes\..*)$/m) || ['see the log'])[0];
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const block = [
+              start,
+              '## OpenTofu plan',
+              '',
+              `fmt: \`${process.env.FMT}\` · validate: \`${process.env.VALIDATE}\` · plan: \`${process.env.PLAN}\` · [run](${run}) · ${context.sha.slice(0, 7)}`,
+              '',
+              `<details><summary>${summary}</summary>`,
+              '',
+              '```',
+              plan.trim(),
+              '```',
+              '',
+              '</details>',
+              end,
+            ].join('\n');
+
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.issue.number,
+            });
+            const body = (pr.body || '')
+              .replace(new RegExp(`\\n*${start}[\\s\\S]*?${end}\\n*`), '')
+              .trimEnd();
+            await github.rest.pulls.update({
+              ...context.repo,
+              pull_number: context.issue.number,
+              body: `${body}\n\n${block}\n`,
+            });
+
+      - name: Fail on errors
+        if: steps.fmt.outcome != 'success' || steps.validate.outcome != 'success' || steps.plan.outcome != 'success'
+        run: exit 1
+
+  apply:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    # Add required reviewers on this environment to gate applies.
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The checkout's token can't read wf-org/infra; keep it out of git's config.
+          persist-credentials: false
+
+      - name: OpenTofu version
+        id: version
+        working-directory: .
+        run: echo "tofu=$(awk '$1 == "opentofu" {print $2}' .tool-versions)" >> "$GITHUB_OUTPUT"
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ steps.version.outputs.tofu }}
+          tofu_wrapper: false
+
+      # Modules come from the private wf-org/infra repository.
+      - name: Git access to wf-org/infra
+        env:
+          TOKEN: ${{ secrets.TOFU_GITHUB_TOKEN }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com/wf-org/infra".insteadOf "https://github.com/wf-org/infra"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.TOFU_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - run: tofu init
+
+      - name: Plan
+        run: tofu plan -no-color -lock-timeout=5m -out=tfplan
+
+      - name: Apply
+        run: tofu apply -no-color -lock-timeout=5m tfplan
