@@ -43,7 +43,8 @@ data "aws_sesv2_email_identity" "domain" {
 
 
 resource "aws_iam_user" "this" {
-  name = "${local.identifier}-ses-smtp"
+  name                 = "${local.identifier}-ses-smtp"
+  permissions_boundary = local.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "this" {

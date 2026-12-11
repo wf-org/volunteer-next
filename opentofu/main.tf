@@ -172,8 +172,9 @@ data "aws_iam_policy_document" "lambda_assume_role" {
 resource "aws_iam_role" "function" {
   for_each = local.functions
 
-  name               = "${local.identifier}-${each.key}"
-  assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
+  name                 = "${local.identifier}-${each.key}"
+  assume_role_policy   = data.aws_iam_policy_document.lambda_assume_role.json
+  permissions_boundary = local.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "function" {
@@ -495,8 +496,9 @@ data "aws_iam_policy_document" "scheduler_assume_role" {
 }
 
 resource "aws_iam_role" "scheduler" {
-  name               = "${local.identifier}-scheduler"
-  assume_role_policy = data.aws_iam_policy_document.scheduler_assume_role.json
+  name                 = "${local.identifier}-scheduler"
+  assume_role_policy   = data.aws_iam_policy_document.scheduler_assume_role.json
+  permissions_boundary = local.permissions_boundary_arn
 }
 
 data "aws_iam_policy_document" "scheduler" {
