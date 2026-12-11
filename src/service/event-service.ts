@@ -374,10 +374,11 @@ export const cloneEventStructure = async (
   await client.query(
     `INSERT INTO shift (
        id, "teamId", title, description, "eventDay", "startTime", "durationHours",
-       "volunteerHours", "minVolunteers", "maxVolunteers", "isActive"
+       "volunteerHours", "minVolunteers", "maxVolunteers", "isActive", "allowOverlap"
      )
      SELECT sm.new_id, tm.new_id, s.title, s.description, s."eventDay", s."startTime",
-       s."durationHours", s."volunteerHours", s."minVolunteers", s."maxVolunteers", s."isActive"
+       s."durationHours", s."volunteerHours", s."minVolunteers", s."maxVolunteers", s."isActive",
+       s."allowOverlap"
      FROM shift s
      JOIN team t ON t.id = s."teamId"
      JOIN clone_id_map sm ON sm.old_id = s.id

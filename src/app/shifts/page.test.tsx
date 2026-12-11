@@ -6,6 +6,35 @@ import { getCurrentEvent, getCurrentEventOrRedirect } from '@/session';
 import ShiftOverviewList from '@/ui/shift-overview-list';
 import AddShiftButton from '@/ui/add-shift-button';
 import { getSaveShiftAction } from '@/lib/shifts';
+import { encodePretalxImportResult, type PretalxImportCounts } from '@/lib/pretalx-import-result';
+
+let mockImportCookie: string | undefined;
+jest.mock('next/headers', () => ({
+  cookies: jest.fn(async () => ({
+    get: () => (mockImportCookie === undefined ? undefined : { value: mockImportCookie })
+  }))
+}));
+
+const importCookie = (
+  counts: Partial<PretalxImportCounts>,
+  overlaps: string[] = [],
+  unmatchedSpeakers: string[] = []
+) =>
+  encodePretalxImportResult({
+    counts: {
+      sessionCount: 0,
+      createdCount: 0,
+      updatedCount: 0,
+      assignedCount: 0,
+      unmatchedSpeakerCount: 0,
+      skippedCount: 0,
+      notInScheduleCount: 0,
+      overlapCount: 0,
+      ...counts
+    },
+    overlaps,
+    unmatchedSpeakers
+  });
 
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -14,7 +43,9 @@ jest.mock('next-intl', () => ({
 }));
 
 jest.mock('next-intl/server', () => ({
-  getTranslations: jest.fn().mockResolvedValue((key: string) => key)
+  getTranslations: jest
+    .fn()
+    .mockResolvedValue(Object.assign((key: string) => key, { rich: (key: string) => key }))
 }));
 
 jest.mock('@/service/event-service', () => ({
@@ -236,5 +267,85 @@ describe('EventShifts Page', () => {
     mockGetTeamsForEvent.mockResolvedValue(mockTeams);
     render(await EventShifts(props));
     expect(mockAddShiftButton).not.toHaveBeenCalled();
+  });
+
+  it('lists speakers imported onto overlapping shifts after a pretalx import', async () => {
+    mockGetCurrentEvent.mockResolvedValue(mockEvent);
+    mockGetCurrentEventOrRedirect.mockResolvedValue(mockEvent);
+    mockGetFilteredShiftsForEvent.mockResolvedValue(mockShifts);
+    mockGetTeamsForEvent.mockResolvedValue(mockTeams);
+    mockImportCookie = importCookie({ overlapCount: 3 }, [
+      'Sam: Keynote ↔ Bar (Sat, Jul 4, 10:00–12:00)',
+      'Ali: Panel ↔ Door'
+    ]);
+    render(
+      await EventShifts({
+        ...props,
+        searchParams: Promise.resolve({ pretalxImport: 'success' })
+      })
+    );
+    expect(screen.getByText('importPretalxOverlaps')).toBeInTheDocument();
+    expect(screen.getByText('Sam: Keynote ↔ Bar (Sat, Jul 4, 10:00–12:00)')).toBeInTheDocument();
+    expect(screen.getByText('Ali: Panel ↔ Door')).toBeInTheDocument();
+    expect(screen.getByText('importPretalxMoreOverlaps')).toBeInTheDocument();
+  });
+
+  it('does not warn about overlaps when there are none', async () => {
+    mockGetCurrentEvent.mockResolvedValue(mockEvent);
+    mockGetCurrentEventOrRedirect.mockResolvedValue(mockEvent);
+    mockGetFilteredShiftsForEvent.mockResolvedValue(mockShifts);
+    mockGetTeamsForEvent.mockResolvedValue(mockTeams);
+    mockImportCookie = importCookie({ overlapCount: 0 });
+    render(
+      await EventShifts({
+        ...props,
+        searchParams: Promise.resolve({ pretalxImport: 'success' })
+      })
+    );
+    expect(screen.queryByText('importPretalxOverlaps')).not.toBeInTheDocument();
+  });
+
+  it('shows import problems in their own card, only those that happened', async () => {
+    mockGetCurrentEvent.mockResolvedValue(mockEvent);
+    mockGetCurrentEventOrRedirect.mockResolvedValue(mockEvent);
+    mockGetFilteredShiftsForEvent.mockResolvedValue(mockShifts);
+    mockGetTeamsForEvent.mockResolvedValue(mockTeams);
+    mockImportCookie = importCookie(
+      { unmatchedSpeakerCount: 2, notInScheduleCount: 1 },
+      [],
+      ['alex@example.com (Keynote, Panel)']
+    );
+    render(
+      await EventShifts({
+        ...props,
+        searchParams: Promise.resolve({ pretalxImport: 'success' })
+      })
+    );
+    expect(screen.getByText('importPretalxWarningsTitle')).toBeInTheDocument();
+    expect(screen.getByText('importPretalxUnmatchedSpeakers')).toBeInTheDocument();
+    expect(screen.getByText('alex@example.com (Keynote, Panel)')).toBeInTheDocument();
+    expect(screen.getByText('importPretalxMoreLines')).toBeInTheDocument();
+    expect(screen.queryByText('importPretalxSkipped')).not.toBeInTheDocument();
+    expect(screen.getByText('importPretalxNotInSchedule')).toBeInTheDocument();
+  });
+
+  it('ignores import results put in the URL instead of the cookie', async () => {
+    mockImportCookie = undefined;
+    mockGetCurrentEvent.mockResolvedValue(mockEvent);
+    mockGetCurrentEventOrRedirect.mockResolvedValue(mockEvent);
+    mockGetFilteredShiftsForEvent.mockResolvedValue(mockShifts);
+    mockGetTeamsForEvent.mockResolvedValue(mockTeams);
+    render(
+      await EventShifts({
+        ...props,
+        searchParams: Promise.resolve({
+          pretalxImport: 'success',
+          overlapCount: '1',
+          overlap: 'Fake: call 555-0100'
+        })
+      })
+    );
+    expect(screen.queryByText('importPretalxSuccessTitle')).not.toBeInTheDocument();
+    expect(screen.queryByText('Fake: call 555-0100')).not.toBeInTheDocument();
   });
 });

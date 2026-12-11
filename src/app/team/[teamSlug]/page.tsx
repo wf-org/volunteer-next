@@ -13,8 +13,10 @@ import {
   removeVolunteerFromShift,
   getShiftsForVolunteer,
   getShiftById,
+  getOverlappingShiftsForVolunteer,
   getShiftLock,
-  getShiftSignupCount
+  getShiftSignupCount,
+  getVolunteerSignupLock
 } from '@/service/shift-service';
 import { getTeamBySlug, getTeamsForEvent } from '@/service/team-service';
 import { getVolunteersForShifts } from '@/service/user-service';
@@ -26,6 +28,7 @@ import {
 } from '@/session';
 import ShiftList from '@/ui/shift-list';
 import { hasEventStarted, hasShiftStarted } from '@/utils/date';
+import { formatShiftWhen } from '@/utils/datetime';
 import { getTeamShiftsApiPath, getTeamShiftsPath } from '@/utils/path';
 import {
   canCancelShiftSignup,
@@ -41,6 +44,9 @@ import { revalidatePath } from 'next/cache';
 import { notFound, unauthorized } from 'next/navigation';
 
 const PAGE_KEY = 'TeamPage.ShiftsTab';
+
+/** A signup refused for a reason the volunteer should be told about (thrown to roll back) */
+class SignupRejectedError extends Error {}
 
 export const generateMetadata = metadata(PAGE_KEY, {
   title: async (params) => {
@@ -155,14 +161,36 @@ export default async function TeamPage({ params, searchParams }: PageProps<`/tea
       unauthorized();
     }
 
-    await inTransaction(async (client) => {
-      await getShiftLock(shiftId, client);
-      const numVolunteers = await getShiftSignupCount(shiftId, client);
-      if (numVolunteers >= shift.maxVolunteers) {
-        throw new Error('Shift is already full');
+    const t = await getTranslations(PAGE_KEY);
+    try {
+      await inTransaction(async (client) => {
+        await getVolunteerSignupLock(permissions.userId, client);
+        const overlapping = await getOverlappingShiftsForVolunteer(
+          shiftId,
+          permissions.userId,
+          client
+        );
+        if (overlapping.length > 0) {
+          throw new SignupRejectedError(
+            t('signupOverlap', {
+              shifts: overlapping.map((s) => `${s.title} (${formatShiftWhen(event, s)})`).join(', ')
+            })
+          );
+        }
+        await getShiftLock(shiftId, client);
+        const numVolunteers = await getShiftSignupCount(shiftId, client);
+        if (numVolunteers >= shift.maxVolunteers) {
+          throw new SignupRejectedError(t('signupFull'));
+        }
+        await addVolunteerToShift(shiftId, permissions.userId, client);
+      });
+    } catch (e) {
+      // Expected refusals go back to the card as a message; anything else is a real error
+      if (e instanceof SignupRejectedError) {
+        return { error: e.message };
       }
-      await addVolunteerToShift(shiftId, permissions.userId, client);
-    });
+      throw e;
+    }
     const teams = await getTeamsForEvent(event.id);
     const shifts = await getShiftsForVolunteer(event.id, permissions.userId);
     await sendUserShiftEmail({

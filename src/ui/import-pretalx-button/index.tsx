@@ -9,11 +9,17 @@ interface Props {
   teams: TeamInfo[];
 }
 
+/** Team picked by default for imported sessions, matched by name (case ignored) */
+const DEFAULT_TEAM_NAME = 'workshops';
+
+/** The Workshops team if there is one, else the only team, else none */
+const getDefaultTeamId = (teams: TeamInfo[]): TeamId | undefined =>
+  teams.find((team) => team.name.trim().toLowerCase() === DEFAULT_TEAM_NAME)?.id ??
+  (teams.length === 1 ? teams[0].id : undefined);
+
 export default function ImportPretalxButton({ action, teams }: Props) {
   const [pending, setPending] = useState(false);
-  const [teamId, setTeamId] = useState<TeamId | undefined>(
-    teams.length === 1 ? teams[0].id : undefined
-  );
+  const [teamId, setTeamId] = useState<TeamId | undefined>(getDefaultTeamId(teams));
   const t = useTranslations('EventShiftsPage');
 
   return (

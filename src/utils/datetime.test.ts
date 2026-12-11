@@ -74,3 +74,29 @@ describe('datetime utilities', () => {
     });
   });
 });
+
+describe('formatShiftWhen', () => {
+  const { formatShiftWhen } = jest.requireActual('./datetime');
+  const event = { startDate: new Date('2026-07-03T00:00:00Z'), timeFormat: '24h' as const };
+
+  it('gives the day and start–end time', () => {
+    expect(formatShiftWhen(event, { eventDay: 1, startTime: '10:00', durationHours: 2 })).toBe(
+      'Sat, Jul 4, 10:00–12:00'
+    );
+  });
+
+  it('uses the event 12-hour format and partial hours', () => {
+    expect(
+      formatShiftWhen(
+        { ...event, timeFormat: '12h' },
+        { eventDay: 0, startTime: '21:30', durationHours: 1.5 }
+      )
+    ).toBe('Fri, Jul 3, 9:30 PM–11:00 PM');
+  });
+
+  it('wraps past midnight', () => {
+    expect(formatShiftWhen(event, { eventDay: 0, startTime: '22:00', durationHours: 8 })).toBe(
+      'Fri, Jul 3, 22:00–06:00'
+    );
+  });
+});

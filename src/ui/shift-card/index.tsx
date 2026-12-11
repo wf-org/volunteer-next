@@ -6,15 +6,31 @@
 
 'use client';
 
-import { Badge, Box, Button, Card, Flex, Heading, IconButton, Text } from '@radix-ui/themes';
+import {
+  Badge,
+  Box,
+  Button,
+  Callout,
+  Card,
+  Flex,
+  Heading,
+  IconButton,
+  Text
+} from '@radix-ui/themes';
 import TimeSpan from '../time-span';
 import { useTranslations } from 'next-intl';
 import styles from './styles.module.css';
 import Collapsible from '../collapsible';
-import { Pencil2Icon, ChevronDownIcon, CopyIcon } from '@radix-ui/react-icons';
+import {
+  Pencil2Icon,
+  ChevronDownIcon,
+  CopyIcon,
+  Cross2Icon,
+  ExclamationTriangleIcon
+} from '@radix-ui/react-icons';
 import { addHoursToTimeString, eventDayTimeToDate } from '@/utils/datetime';
 import { getQualificationDetailsPath } from '@/utils/path';
-import { useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import ProgressBar from '../progress-bar';
 import NextLink from 'next/link';
 import Markdown from '@/ui/markdown';
@@ -27,7 +43,7 @@ interface Props {
   collapsible?: boolean;
   onEdit?: () => void;
   onCopy?: () => void;
-  onSignup?: () => void;
+  onSignup?: () => Promise<SignupResult | void> | void;
   onCancel?: () => void;
   eventStartDate?: Date;
   timeFormat?: '12h' | '24h';
@@ -56,6 +72,33 @@ export default function ShiftCard({
       : addHoursToTimeString(shift.startTime, shift.durationHours);
   const volunteerCount = volunteers.length;
   const [isExpanded, setIsExpanded] = useState(!collapsible);
+  const [signupError, setSignupError] = useState<string | undefined>();
+  const [isSigningUp, startSignup] = useTransition();
+  const signupErrorRef = useRef<HTMLDivElement>(null);
+
+  // Bring a refused signup into view, so it isn't missed further down a long list
+  useEffect(() => {
+    if (signupError) {
+      signupErrorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [signupError]);
+
+  const handleSignup = () => {
+    if (!onSignup) {
+      return;
+    }
+    setSignupError(undefined);
+    startSignup(async () => {
+      try {
+        const result = await onSignup();
+        if (result?.error) {
+          setSignupError(result.error);
+        }
+      } catch {
+        setSignupError(t('signupFailed'));
+      }
+    });
+  };
 
   const isFull = volunteerCount >= shift.maxVolunteers;
   const cantSignupMessage = isFull
@@ -109,6 +152,11 @@ export default function ShiftCard({
                 ))}
                 <Flex direction="row" gap="2" align="center" wrap="wrap">
                   {!shift.isActive && <Badge color="orange">{t('inactive')}</Badge>}
+                  {shift.allowOverlap && (
+                    <Badge color="cyan" title={t('allowsOverlapDescription')}>
+                      {t('allowsOverlap')}
+                    </Badge>
+                  )}
                   <Badge color="gray">
                     {t('max')}: {shift.maxVolunteers}
                   </Badge>
@@ -128,7 +176,8 @@ export default function ShiftCard({
                     {onSignup && (
                       <Button
                         disabled={!canSignup}
-                        onClick={onSignup}
+                        loading={isSigningUp}
+                        onClick={handleSignup}
                         title={cantSignupMessage}
                         data-umami-event="Shift sign up"
                         data-umami-event-team={shift.teamId}
@@ -153,6 +202,29 @@ export default function ShiftCard({
               </Flex>
             </Flex>
           </Flex>
+
+          {signupError && (
+            <Callout.Root color="red" role="alert" ref={signupErrorRef}>
+              <Callout.Icon>
+                <ExclamationTriangleIcon />
+              </Callout.Icon>
+              <Flex align="start" justify="between" gap="2" width="100%">
+                <Flex direction="column" gap="1">
+                  <Callout.Text weight="bold">{t('signupRefusedTitle')}</Callout.Text>
+                  <Callout.Text>{signupError}</Callout.Text>
+                </Flex>
+                <IconButton
+                  size="1"
+                  variant="ghost"
+                  color="red"
+                  aria-label={t('dismiss')}
+                  onClick={() => setSignupError(undefined)}
+                >
+                  <Cross2Icon />
+                </IconButton>
+              </Flex>
+            </Callout.Root>
+          )}
 
           {/* Volunteer collapsible */}
           {volunteerCount > 0 && (

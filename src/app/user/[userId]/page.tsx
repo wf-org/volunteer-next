@@ -20,7 +20,9 @@ import {
 import { inTransaction } from '@/db';
 import ShiftOverviewList from '@/ui/shift-overview-list';
 import { sendUserShiftEmail } from '@/lib/email';
-import { eventDayToDate, to12HourTimeString } from '@/utils/datetime';
+import { eventDayToDate, formatShiftWhen, to12HourTimeString } from '@/utils/datetime';
+import { findOverlappingShifts } from '@/utils/shift-overlap';
+import AssignShiftForm from '@/ui/assign-shift-form';
 import { checkAuthorisation, currentUser, getCurrentEvent, getMatchingRoles } from '@/session';
 import UserQualifications from '@/ui/user-qualifications';
 import VolunteerCard from '@/ui/volunteer-card';
@@ -131,7 +133,10 @@ export default async function VolunteerProfilePage({ params }: PageProps<'/user/
             event.timeFormat === '12h' ? to12HourTimeString(shift.startTime) : shift.startTime;
           return {
             id: shift.id,
-            label: `${teamNames.get(shift.teamId) ?? ''} · ${shift.title} · ${day} ${time}`
+            label: `${teamNames.get(shift.teamId) ?? ''} · ${shift.title} · ${day} ${time}`,
+            overlaps: findOverlappingShifts(shift, volunteerShifts).map(
+              (other) => `${other.title} (${formatShiftWhen(event, other)})`
+            )
           };
         })
     : [];
@@ -298,40 +303,11 @@ export default async function VolunteerProfilePage({ params }: PageProps<'/user/
               onCancelShift={onRemoveShift}
             />
           )}
-          <Flex direction="column" gap="2" asChild>
-            <form>
-              <FormField
-                ariaId="assign-shift"
-                name={t('assignShiftLabel')}
-                description={t('assignShiftDescription')}
-              >
-                <Select.Root
-                  disabled={shiftOptions.length === 0}
-                  key={volunteerShifts.length}
-                  name="shift-id"
-                  required
-                >
-                  <Select.Trigger placeholder={t('select')} aria-labelledby="assign-shift" />
-                  <Select.Content>
-                    {shiftOptions.map((option) => (
-                      <Select.Item key={option.id} value={option.id}>
-                        {option.label}
-                      </Select.Item>
-                    ))}
-                  </Select.Content>
-                </Select.Root>
-              </FormField>
-              <Button
-                disabled={shiftOptions.length === 0}
-                variant="soft"
-                style={{ alignSelf: 'flex-start' }}
-                formAction={onAssignShift}
-              >
-                <PlusIcon />
-                {t('assignShift')}
-              </Button>
-            </form>
-          </Flex>
+          <AssignShiftForm
+            key={volunteerShifts.length}
+            options={shiftOptions}
+            onAssign={onAssignShift}
+          />
         </>
       )}
       {event && (

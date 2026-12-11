@@ -12,6 +12,7 @@
  * - minVolunteers: smallint
  * - maxVolunteers: smallint
  * - isActive: boolean
+ * - allowOverlap: boolean (skipped by the signup overlap check)
  * - createdAt: timestamptz
  * - updatedAt: timestamptz
  *
@@ -45,6 +46,7 @@ const rowToShift = (row: any): ShiftInfo => ({
   minVolunteers: row.minVolunteers,
   maxVolunteers: row.maxVolunteers,
   isActive: row.isActive,
+  allowOverlap: row.allowOverlap ?? false,
   requirements: []
 });
 
@@ -81,6 +83,7 @@ const SHIFT_QUERY = `
     s."minVolunteers",
     s."maxVolunteers",
     s."isActive",
+    s."allowOverlap",
     r."qualificationId"
   FROM shift s
   LEFT JOIN requirement r ON s.id = r."shiftId"
@@ -327,8 +330,9 @@ export const createShift = async (
         "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
-        "isActive"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "isActive",
+        "allowOverlap"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING 
         "id",
         "teamId",
@@ -340,7 +344,8 @@ export const createShift = async (
         "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
-        "isActive"
+        "isActive",
+        "allowOverlap"
       `,
       [
         shift.teamId,
@@ -352,7 +357,8 @@ export const createShift = async (
         shift.volunteerHours ?? null,
         shift.minVolunteers,
         shift.maxVolunteers,
-        shift.isActive
+        shift.isActive,
+        shift.allowOverlap ?? false
       ]
     );
 
@@ -414,6 +420,7 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
         "minVolunteers" = $8,
         "maxVolunteers" = $9,
         "isActive" = $10,
+        "allowOverlap" = $11,
         "updatedAt" = NOW()
       WHERE id = $1
       RETURNING
@@ -427,7 +434,8 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
         "volunteerHours",
         "minVolunteers",
         "maxVolunteers",
-        "isActive"
+        "isActive",
+        "allowOverlap"
       `,
       [
         shift.id,
@@ -439,7 +447,8 @@ export const updateShift = async (shift: ShiftInfo, client?: PoolClient): Promis
         shift.volunteerHours ?? null,
         shift.minVolunteers,
         shift.maxVolunteers,
-        shift.isActive
+        shift.isActive,
+        shift.allowOverlap ?? false
       ]
     );
 
@@ -535,6 +544,77 @@ export const deleteShift = async (shiftId: ShiftId, client?: PoolClient): Promis
  */
 export const getShiftLock = async (shiftId: ShiftId, client: PoolClient): Promise<void> => {
   await client.query(`SELECT id FROM shift WHERE id = $1 FOR UPDATE`, [shiftId]);
+};
+
+/**
+ * Serialises signups for a single volunteer until the transaction ends, so two concurrent
+ * signups by the same person can't both pass the overlap check.
+ * @param volunteerId - The ID of the volunteer
+ * @param client - Database client for the current transaction
+ */
+export const getVolunteerSignupLock = async (
+  volunteerId: UserId,
+  client: PoolClient
+): Promise<void> => {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('shift-signup:' || $1))`, [
+    volunteerId
+  ]);
+};
+
+/**
+ * Finds shifts in the same event that the volunteer is already signed up for and that
+ * overlap the given shift in time. Shifts that only touch (one ends as the other starts)
+ * are not overlaps.
+ * @param shiftId - The ID of the shift being signed up for
+ * @param volunteerId - The ID of the volunteer
+ * @param client - Optional database client for transaction support
+ * @returns The overlapping shifts' IDs and titles
+ */
+export const getOverlappingShiftsForVolunteer = async (
+  shiftId: ShiftId,
+  volunteerId: UserId,
+  client?: PoolClient
+): Promise<Pick<ShiftInfo, 'id' | 'title' | 'eventDay' | 'startTime' | 'durationHours'>[]> => {
+  const db = client || pool;
+  // Offset from the start of the event: eventDay days + startTime, end = start + durationHours
+  const result = await db.query(
+    `
+    WITH timed AS (
+      SELECT
+        s.id,
+        s.title,
+        s."allowOverlap",
+        s."eventDay",
+        s."startTime",
+        s."durationHours",
+        t."eventId",
+        s."eventDay" * interval '1 day' + s."startTime"::interval AS starts,
+        s."eventDay" * interval '1 day' + s."startTime"::interval
+          + s."durationHours"::float8 * interval '1 hour' AS ends
+      FROM shift s
+      JOIN team t ON t.id = s."teamId"
+    )
+    SELECT o.id, o.title, o."eventDay", o."startTime", o."durationHours"
+    FROM timed target
+    JOIN timed o ON o."eventId" = target."eventId" AND o.id <> target.id
+    JOIN shift_volunteer sv ON sv.shift_id = o.id AND sv.user_id = $2
+    WHERE target.id = $1
+      -- Either shift may be held alongside others (e.g. on-call)
+      AND NOT target."allowOverlap"
+      AND NOT o."allowOverlap"
+      AND o.starts < target.ends
+      AND target.starts < o.ends
+    ORDER BY o.starts
+    `,
+    [shiftId, volunteerId]
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    eventDay: row.eventDay,
+    startTime: stringToTime(row.startTime),
+    durationHours: Number(row.durationHours)
+  }));
 };
 
 /**
@@ -684,6 +764,7 @@ export const getShiftsForVolunteers = cache(
       s."minVolunteers",
       s."maxVolunteers",
       s."isActive",
+      s."allowOverlap",
       r."qualificationId",
       sv."user_id"
     FROM shift s
@@ -769,6 +850,7 @@ export const getPretalxShiftsForEvent = async (
       s."minVolunteers",
       s."maxVolunteers",
       s."isActive",
+      s."allowOverlap",
       s."pretalxRef",
       r."qualificationId"
     FROM shift s

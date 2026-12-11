@@ -35,7 +35,7 @@
     "cloneDescription": "Teams, shifts and qualifications from \"{name}\" will be copied to the new event. Volunteers and sign-ups are not copied."
   },
   "UpdateEventPage": {
-    "title": "Update Event"
+    "title": "Edit Event"
   },
   "TeamsDashboardPage": {
     "title": "All teams",
@@ -67,7 +67,7 @@
       "title": "Shifts",
       "ticketRequiredBannerTitle": "Ticket required",
       "ticketRequiredBannerDescription": "You need a valid ticket for this event to sign up for shifts.",
-      "signupOverlap": "This shift overlaps with a shift you're already signed up for: {shifts}",
+      "signupOverlap": "This overlaps with a shift you're already signed-up for: {shifts}. Cancel that one first if you'd rather do this shift.",
       "signupFull": "Sorry, this shift just filled up."
     },
     "VolunteersTab": {
@@ -166,18 +166,25 @@
     "emailSuccessMessage": "Your notifications have been sent!",
     "emailFailureTitle": "Oops",
     "emailFailureMessage": "Something went wrong. Please try again later.",
-    "importPretalx": "Import from pretalx",
-    "importPretalxDescription": "Creates an inactive shift (hidden from volunteers) for each confirmed session in the latest published pretalx schedule and assigns its speakers by email. Re-running updates existing shifts but keeps their Active setting.",
+    "importPretalx": "Import Workshops from Pretalx",
+    "importPretalxDescription": "Creates an inactive shift (hidden from volunteers) for each confirmed session in the latest published pretalx schedule and assigns its teacher by email. Re-running updates existing shifts but won't override Active setting.",
     "importPretalxTeam": "Team for new shifts",
     "importPretalxSubmit": "Import",
     "importPretalxPending": "Importing…",
     "importPretalxProcessingHint": "This can take a minute for large schedules.",
     "cancel": "Cancel",
-    "importPretalxSuccessTitle": "pretalx import complete",
-    "importPretalxSuccessMessage": "Found {sessionCount} confirmed sessions: {createdCount} shifts created, {updatedCount} updated, {assignedCount} speakers assigned.",
-    "importPretalxWarnings": "{unmatchedSpeakerCount} speakers had no matching volunteer account. {skippedCount} sessions were outside the event dates. {notInScheduleCount} previously imported shifts are no longer in the schedule.",
-    "importPretalxFailureTitle": "pretalx import failed",
-    "importPretalxFailureMessage": "Couldn’t import sessions from pretalx. Check the server logs and try again."
+    "importPretalxSuccessTitle": "Pretalx import finished",
+    "importPretalxSuccessMessage": "Found {sessionCount} confirmed sessions: {createdCount} shifts created, {updatedCount} updated, {assignedCount, plural, one {# teacher} other {# teachers}} assigned.",
+    "importPretalxWarningsTitle": "Some sessions weren't fully imported",
+    "importPretalxUnmatchedSpeakers": "{count, plural, one {# teacher has} other {# teachers have}} no matching volunteer account, so {count, plural, one {wasn't} other {weren't}} assigned. Create or fix their accounts, then re-run the import:",
+    "importPretalxSkipped": "{count, plural, one {# session was} other {# sessions were}} outside the event dates and skipped.",
+    "importPretalxNotInSchedule": "{count, plural, one {# previously imported shift is} other {# previously imported shifts are}} no longer in the schedule.",
+    "importPretalxOverlapsTitle": "Some teachers have overlapping shifts",
+    "importPretalxOverlaps": "{overlapCount, plural, one {# workshop overlaps} other {# workshops overlap}} another shift its teacher already has.<br></br><br></br>Review these shifts:",
+    "importPretalxMoreOverlaps": "…and {count} more (see the server logs).",
+    "importPretalxMoreLines": "…and {count} more.",
+    "importPretalxFailureTitle": "Pretalx import failed",
+    "importPretalxFailureMessage": "Couldn’t import sessions from pretalx. Contact the Web/IT Manager."
   },
   "MyShiftsPage": {
     "title": "My Shifts",
@@ -205,7 +212,7 @@
     "importVolunteers": "Import volunteers from Pretix",
     "importVolunteersPending": "Importing…",
     "importVolunteersProcessingHint": "This can take a minute for large events.",
-    "importVolunteersSuccessTitle": "Import complete",
+    "importVolunteersSuccessTitle": "Import finished",
     "importVolunteersSuccessMessage": "Found {attendeeCount} attendees: {createdCount} added, {undeletedCount} restored, {cancelledCount} marked as cancelled.",
     "importVolunteersFailureTitle": "Import failed",
     "importVolunteersFailureMessage": "Couldn’t import volunteers from Pretix. Check the server logs and try again."
@@ -236,7 +243,9 @@
     "noShifts": "Not signed up for any shifts.",
     "assignShiftLabel": "Assign Shift to Volunteer",
     "assignShiftDescription": "Active shifts that haven't ended and have space",
-    "assignShift": "Assign Shift"
+    "assignShift": "Assign Shift",
+    "assignShiftOptionOverlaps": "{label} (overlaps)",
+    "assignShiftOverlapWarning": "This shift overlaps with {shifts}, which this volunteer is already signed up for. You can still assign it."
   },
   "NoEventsPage": {
     "title": "No events",
@@ -264,7 +273,7 @@
     "logo": "Logo image"
   },
   "MenuCard": {
-    "update": "Update",
+    "update": "Edit",
     "clone": "Clone",
     "delete": "Delete",
     "archive": "Archive",
@@ -429,7 +438,11 @@
     "cancel": "Cancel Shift",
     "full": "Shift is full!",
     "signupFailed": "Couldn't sign you up. Please try again.",
-    "inactive": "Inactive: hidden from volunteers"
+    "inactive": "Inactive: hidden from volunteers",
+    "signupRefusedTitle": "You weren't signed up",
+    "dismiss": "Dismiss",
+    "allowsOverlap": "Can overlap",
+    "allowsOverlapDescription": "Volunteers can do this shift at the same time as other shifts"
   },
   "ShiftDialog": {
     "cancel": "Cancel",
@@ -463,7 +476,8 @@
     "descriptionPlaceholder": "What volunteers will do on this shift",
     "volunteerHours": "Volunteer hours",
     "volunteerHoursDescription": "Hours credited for this shift. Leave blank to use the shift length.",
-    "volunteerHoursPlaceholder": "Shift length"
+    "volunteerHoursPlaceholder": "Shift length",
+    "allowOverlap": "Allow overlap (volunteers can hold this shift at the same time as others, e.g. on-call)"
   },
   "ManageQualifications": {
     "add": "Add Qualification",

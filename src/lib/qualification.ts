@@ -39,7 +39,7 @@ export async function getManagedQualifications({
     return qualifications;
   }
   if (isAdmin || organisesEvent) {
-    // Admins and organisers can assign any qual the event
+    // Admins and organizers can assign any qual the event
     const quals = await getQualificationsForEvent(event.id);
     qualifications.push(...quals);
   } else if (leadsTeams.length > 0) {

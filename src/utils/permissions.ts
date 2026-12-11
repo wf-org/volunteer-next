@@ -113,7 +113,7 @@ export const canCancelShiftSignup = (event: EventInfo, shift: ShiftInfo): boolea
 
 /**
  * Check whether a user can see a shift. Inactive shifts are only visible to admins,
- * organisers of the shift's event, and team leads of the shift's team.
+ * organizers of the shift's event, and team leads of the shift's team.
  * @param user - The current user (or null if not logged in)
  * @param event - The event the shift belongs to
  * @param shift - The shift to check

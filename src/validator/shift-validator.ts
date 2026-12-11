@@ -75,8 +75,7 @@ export const validateNewShift = (data: FormData): Omit<ShiftInfo, 'id'> => {
     throw new Error('Shift durationHours must be a positive multiple of 0.25');
   }
   const volunteerHoursStr = data.get('volunteerHours')?.toString().trim() ?? '';
-  const volunteerHours =
-    volunteerHoursStr.length === 0 ? undefined : Number(volunteerHoursStr);
+  const volunteerHours = volunteerHoursStr.length === 0 ? undefined : Number(volunteerHoursStr);
   if (volunteerHours !== undefined && !isValidHours(volunteerHours)) {
     throw new Error('Shift volunteerHours must be a positive multiple of 0.25 when provided');
   }
@@ -100,6 +99,7 @@ export const validateNewShift = (data: FormData): Omit<ShiftInfo, 'id'> => {
   }
   const isActiveStr = data.get('isActive')?.toString() ?? null;
   const isActive = isActiveStr === 'on';
+  const allowOverlap = data.get('allowOverlap')?.toString() === 'on';
 
   // The form submits one requirements value per checked box but leave handling for any stale "null" values
   const requirements = data
@@ -118,6 +118,7 @@ export const validateNewShift = (data: FormData): Omit<ShiftInfo, 'id'> => {
     minVolunteers,
     maxVolunteers,
     isActive,
+    allowOverlap,
     requirements
   };
 

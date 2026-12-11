@@ -29,7 +29,7 @@ interface Props {
   editableShifts?: Set<ShiftId>;
   onSaveShift?: (data: FormData) => Promise<void>;
   onDeleteShift?: (shiftId: ShiftId) => Promise<void>;
-  onSignup?: (shiftId: ShiftId) => Promise<void>;
+  onSignup?: (shiftId: ShiftId) => Promise<SignupResult | void>;
   onCancel?: (shiftId: ShiftId) => Promise<void>;
 }
 

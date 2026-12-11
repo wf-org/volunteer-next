@@ -56,7 +56,7 @@ export default async function UsersDashboardPage({ searchParams }: PageProps<'/u
     withFilters.push('showDeleted');
   }
 
-  // Bulk email goes to the filtered list; only admins and organisers of the event may send it
+  // Bulk email goes to the filtered list; only admins and organizers of the event may send it
   const emailers: UserRoleMatchCriteria[] = [{ type: 'admin' }];
   if (hoursEvent) {
     emailers.push({ type: 'organiser', eventId: hoursEvent.id });

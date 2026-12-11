@@ -6,7 +6,16 @@
 
 'use client';
 
-import { Button, Dialog, Flex, TextField, Text, Checkbox, Select, TextArea } from '@radix-ui/themes';
+import {
+  Button,
+  Dialog,
+  Flex,
+  TextField,
+  Text,
+  Checkbox,
+  Select,
+  TextArea
+} from '@radix-ui/themes';
 import { useTranslations } from 'next-intl';
 import { EventDaySelect, TimeSelect } from '@/ui/datepicker';
 import FormDialog, { FormField } from '@/ui/form-dialog';
@@ -103,6 +112,12 @@ export default function ShiftDialog({
             <Flex gap="2" align="center">
               <Checkbox name="isActive" defaultChecked={editing?.isActive ?? true} />
               {t('active')}
+            </Flex>
+          </Text>
+          <Text as="label">
+            <Flex gap="2" align="center">
+              <Checkbox name="allowOverlap" defaultChecked={editing?.allowOverlap ?? false} />
+              {t('allowOverlap')}
             </Flex>
           </Text>
           {teams && creating && (

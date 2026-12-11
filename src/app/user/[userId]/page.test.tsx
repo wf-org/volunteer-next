@@ -522,7 +522,7 @@ describe('UserProfilePage', () => {
       ...overrides
     });
 
-    // Finds the server action passed as formAction to the "assignShift" button
+    // Finds the server action passed to the assign-shift form
     const findAssignAction = (node: ReactNode): ((data: FormData) => Promise<void>) | undefined => {
       if (Array.isArray(node)) {
         for (const child of node) {
@@ -532,10 +532,9 @@ describe('UserProfilePage', () => {
         return undefined;
       }
       if (!isValidElement(node)) return undefined;
-      const props = node.props as { formAction?: unknown; children?: ReactNode };
-      const children = [props.children].flat();
-      if (typeof props.formAction === 'function' && children.includes('assignShift')) {
-        return props.formAction as (data: FormData) => Promise<void>;
+      const props = node.props as { onAssign?: unknown; children?: ReactNode };
+      if (typeof props.onAssign === 'function') {
+        return props.onAssign as (data: FormData) => Promise<void>;
       }
       return findAssignAction(props.children);
     };
@@ -571,7 +570,7 @@ describe('UserProfilePage', () => {
         makeShift({ id: 'mine', title: 'Already assigned' })
       ]);
       (getShiftsForVolunteer as jest.Mock).mockResolvedValue([
-        makeShift({ id: 'mine', title: 'Already assigned' })
+        makeShift({ id: 'mine', title: 'Already assigned', eventDay: 1 })
       ]);
       (getVolunteersForShifts as jest.Mock).mockResolvedValue({ full: [mockVolunteer] });
 
@@ -581,6 +580,31 @@ describe('UserProfilePage', () => {
       expect(options).toHaveLength(2);
       expect(options[0]).toContain('Open shift');
       expect(options[1]).toContain('Inactive shift');
+    });
+
+    it('warns when the chosen shift overlaps one the volunteer has, but still allows it', async () => {
+      (getShiftsForEvent as jest.Mock).mockResolvedValue([
+        makeShift({ id: 'clash', title: 'Clashing shift', startTime: '10:00' as TimeString }),
+        makeShift({ id: 'after', title: 'Later shift', startTime: '11:00' as TimeString })
+      ]);
+      (getShiftsForVolunteer as jest.Mock).mockResolvedValue([
+        makeShift({ id: 'mine', title: 'Gate duty' }) // 09:00-11:00
+      ]);
+      (getVolunteersForShifts as jest.Mock).mockResolvedValue({});
+
+      await renderAsAdmin();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('assignShiftLabel'));
+      const options = screen.getAllByRole('option');
+      // Only the clash is marked; the later shift just touches the end of Gate duty
+      expect(options.map((option) => option.textContent)).toEqual([
+        'assignShiftOptionOverlaps',
+        expect.stringContaining('Later shift')
+      ]);
+      fireEvent.click(options[0]);
+
+      expect(screen.getByRole('alert')).toHaveTextContent('assignShiftOverlapWarning');
+      expect(screen.getByRole('button', { name: /assignShift/ })).toBeEnabled();
     });
 
     it('does not show shift assignment to non-admins', async () => {
