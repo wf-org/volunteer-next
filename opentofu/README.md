@@ -1,14 +1,12 @@
 # volunteer-next
 
-volunteer-next ([wf-org/volunteer-next](https://github.com/wf-org/volunteer-next)) on AWS Lambda, with its database on [Neon](https://neon.com). Of [`stacks/000-shared`](https://github.com/wf-org/infra/tree/main/stacks/000-shared) it uses only the SES domain: no VPC, ALB, ECS cluster or shared PostgreSQL.
+volunteer-next ([wf-org/volunteer-next](https://github.com/wf-org/volunteer-next)) on AWS Lambda, with its database on [Neon](https://neon.com). Of [`shared infra`](https://github.com/wf-org/infra/) it uses only the SES domain: no VPC, ALB, ECS cluster or shared PostgreSQL.
 
-- in [`stacks/000-shared/registries.tf`](https://github.com/wf-org/infra/blob/main/stacks/000-shared/registries.tf) ([`modules/app-registry`](https://github.com/wf-org/infra/tree/main/modules/app-registry)), applied first: four ECR repositories (app, `-mailer`, `-upload-cleaner`, `-migrations`) and the GitHub Actions deploy role (`app_registries.volunteer-next.deploy_role_arn`), which may push images, run `lambda:UpdateFunctionCode` and `lambda:UpdateFunctionConfiguration` on the functions, and invoke `migrate`
 - **web**: the Next.js image as a Lambda function (`volunteer-next-web`), run through [Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter), behind a function URL and this app's own CloudFront distribution, certificate and DNS records. Only `/_next/static/*` is cached.
 - **mailer** and **upload-cleaner**: Lambda functions run hourly by EventBridge Scheduler, both at minute 0 (`mailer_schedule`, `upload_cleaner_schedule`). Web also starts the mailer (asynchronously, `MAILER_FUNCTION`) whenever it queues mail, so mail goes out right away and the hourly run only sweeps up leftovers and retries.
 - a private S3 bucket for uploaded images (`uploads_bucket`)
 - SES SMTP credentials for the shared domain ([`modules/ses-smtp-user`](https://github.com/wf-org/infra/tree/main/modules/ses-smtp-user))
-
-Migrations are not run here: the deploy workflow runs the `migrations` image against Neon before it updates the functions.
+- The deploy workflow runs the `migrations` image against Neon before it updates the functions.
 
 ## App changes this needs
 
@@ -155,7 +153,7 @@ Reference: [Neon API keys](https://neon.com/docs/manage/api-keys).
 ## Usage
 
 1. Request a higher Lambda concurrency quota for the account ([Service Quotas](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html)). New accounts start at 5 concurrent executions in total, shared by all functions; at that limit, a few simultaneous page loads plus a mailer run get throttled. New accounts are also limited to 512 MB of memory per function, so `web_memory` is 512 for now; raise it (1024 gives Next.js twice the CPU) once AWS lifts the limit.
-2. Apply `stacks/000-shared` (SES domain, DNS zone, and the image repositories and deploy role in `registries.tf`) and create the Neon database (see above).
+2. Apply `wf-org/infra` (SES domain, DNS zone, and the image repositories and deploy role in `registries.tf`) and create the Neon database (see above).
 3. Build and push the images for `linux/arm64` (with the app changes above), from the volunteer-next repository root. Lambda needs single-platform images, so pass `--provenance=false`:
 
    ```bash
