@@ -3,15 +3,15 @@ name: Build and deploy
 on:
   push:
     branches: [main,lambda-updates]
-    # paths:
-    #   - 'src/**'
-    #   - 'upload-cleaner/**'
-    #   - 'mailer/**'
-    #   - 'db/**'
-    #   - 'package.json'
-    #   - 'deploy/**'
-    #   - '.github/workflows/build-images.yml'
-    #   - '**/Dockerfile'
+    paths:
+      - 'src/**'
+      - 'upload-cleaner/**'
+      - 'mailer/**'
+      - 'db/**'
+      - 'package.json'
+      - 'deploy/**'
+      - '.github/workflows/build-images.yml'
+      - '**/Dockerfile'
   workflow_dispatch:
 
 # Deploys run one at a time and are never cancelled mid-migration.
