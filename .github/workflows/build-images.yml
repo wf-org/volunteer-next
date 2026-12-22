@@ -155,7 +155,7 @@ jobs:
       # The migrate function holds POSTGRES_URL (Neon direct, not pooled, URI)
       # in its own environment, which the step above passes back unchanged.
       - name: Update migrate function
-        uses: aws-actions/aws-lambda-deploy@v1.1.2
+        uses: aws-actions/aws-lambda-deploy@v1.2.0
         with:
           function-name: ${{ vars.LAMBDA_FUNCTION_MIGRATE }}
           package-type: Image
@@ -273,7 +273,7 @@ jobs:
           echo "environment=$environment" >> "$GITHUB_OUTPUT"
 
       - name: Update mailer function
-        uses: aws-actions/aws-lambda-deploy@v1.1.2
+        uses: aws-actions/aws-lambda-deploy@v1.2.0
         with:
           function-name: ${{ vars.LAMBDA_FUNCTION_MAILER }}
           package-type: Image
@@ -281,7 +281,7 @@ jobs:
           environment: ${{ steps.resolve.outputs.mailer_environment }}
 
       - name: Update upload-cleaner function
-        uses: aws-actions/aws-lambda-deploy@v1.1.2
+        uses: aws-actions/aws-lambda-deploy@v1.2.0
         with:
           function-name: ${{ vars.LAMBDA_FUNCTION_UPLOAD_CLEANER }}
           package-type: Image
@@ -289,7 +289,7 @@ jobs:
           environment: ${{ steps.resolve.outputs.upload_cleaner_environment }}
 
       - name: Update web function
-        uses: aws-actions/aws-lambda-deploy@v1.1.2
+        uses: aws-actions/aws-lambda-deploy@v1.2.0
         with:
           function-name: ${{ vars.LAMBDA_FUNCTION_WEB }}
           package-type: Image
