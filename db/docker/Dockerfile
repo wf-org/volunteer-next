@@ -1,4 +1,4 @@
-FROM postgres:18
+FROM postgres:19
 
 # Install pg_cron package
 RUN apt-get update && \
